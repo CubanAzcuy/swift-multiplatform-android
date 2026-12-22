@@ -124,7 +124,7 @@ private class Node(val id: Int, val parent: Node?) {
 }
 
 internal class AndroidComposeViewAccessibilityDelegateCompat(private val view: ComposeView) : AccessibilityNodeProvider() {
-    private val manager = view.context.getSystemService(AccessibilityManager::class.java)
+    internal val manager = view.context.getSystemService(AccessibilityManager::class.java)
     private var services: List<AccessibilityServiceInfo>? = null
     private val enabledServices get() = services ?: manager.getEnabledAccessibilityServiceList(AccessibilityServiceInfo.FEEDBACK_ALL_MASK).also { services = it }
     /** A real service is on. UiAutomation doesn't count: it isn't in the list. Looking at the tree works without this. */

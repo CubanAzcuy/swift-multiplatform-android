@@ -14,9 +14,13 @@ open class ComposeActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         composeView = ComposeView(this)
+        composeView.id = R.id.compose_view     // Android only saves the state of views with an id
         setContentView(composeView)
         matchSystemBars()
     }
+    /** Back before Android 13, and later in apps that don't set `enableOnBackInvokedCallback`: a popup, a dialog or `BackHandler` first. */
+    @Deprecated("Deprecated in Java")
+    override fun onBackPressed() { if (!composeView.goBack()) @Suppress("DEPRECATION") super.onBackPressed() }
     /** Dark icons in the status and navigation bars on a light screen, and the other way round. */
     private fun matchSystemBars() {
         val night = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
