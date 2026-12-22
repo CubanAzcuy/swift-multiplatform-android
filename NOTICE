@@ -1,0 +1,23 @@
+MetalCompose
+Copyright 2026 The MetalCompose Authors
+
+This product includes software developed as part of The Android Open Source
+Project (AOSP).
+
+Portions of this software — the Jetpack Compose API designs, algorithms and
+Kotlin sources that were translated into Swift in the `MetalComposeRuntime`
+module and the `MetalCompose` modules (`ui/`, `foundation/`, `animation/`) —
+are derived from the Android Open Source Project's Jetpack Compose
+(https://android.googlesource.com/platform/frameworks/support), licensed under
+the Apache License, Version 2.0 (the "License"); you may not use those portions
+except in compliance with the License. You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software distributed
+under the License is distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR
+CONDITIONS OF ANY KIND, either express or implied. See the License for the
+specific language governing permissions and limitations under the License.
+
+The Cupertino (iOS look-and-feel) layer, the Metal renderer and the test
+tooling are original works and are not derived from AOSP.
