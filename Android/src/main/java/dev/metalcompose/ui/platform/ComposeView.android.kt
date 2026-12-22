@@ -125,6 +125,15 @@ class ComposeView(context: Context) : ViewGroup(context) {
     private val insetsListener = InsetsListener(this)
     internal fun sendInsets(values: IntArray) { if (started) { Bridge.writeWords(values); Bridge.insets() } }
 
+    /** Under a dialog the bars' icons are light, as Compose's dialog window makes them. */
+    private var iconsBefore = -1
+    private fun updateBarIcons() {
+        if (Build.VERSION.SDK_INT < 30) return
+        val c = windowInsetsController ?: return; val dialog = Bridge.hasDialog()
+        if (dialog && iconsBefore < 0) { iconsBefore = c.systemBarsAppearance; c.setSystemBarsAppearance(0, LIGHT_BARS) }
+        else if (!dialog && iconsBefore >= 0) { c.setSystemBarsAppearance(iconsBefore and LIGHT_BARS, LIGHT_BARS); iconsBefore = -1 }
+    }
+
     private var savedState: ByteArray? = null
     private class Saved(val state: android.os.Parcelable?, val swift: ByteArray?) : android.os.Parcelable {
         override fun describeContents() = 0
@@ -192,7 +201,7 @@ class ComposeView(context: Context) : ViewGroup(context) {
             if (n > 0) replay(n)
             if (anyRecorded) for (r in roots) restore(layer(r))
             val t2 = System.nanoTime()
-            accessibility.onFrame(); textOverlays.onFrame(); updateBack()
+            accessibility.onFrame(); textOverlays.onFrame(); updateBack(); updateBarIcons()
             swiftNs += t1 - t0; replayNs += t2 - t1; recorded += if (n > 0) Bridge.stat(2) else 0; propsChanged += if (n > 0) Bridge.stat(3) else 0
             stages += intArrayOf(Bridge.stat(4), Bridge.stat(5), Bridge.stat(6))
             if (wanted && !holding) { postInvalidateOnAnimation() }
@@ -415,5 +424,6 @@ class ComposeView(context: Context) : ViewGroup(context) {
     }
 }
 
+private val LIGHT_BARS get() = android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
 /** Off only to measure what it does. */
 var holdFirstFrame = true

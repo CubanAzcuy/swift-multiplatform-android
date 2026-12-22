@@ -53,6 +53,7 @@ object Bridge {
     @JvmStatic fun recommendedTimeout(ms: Int, flags: Int) = host?.accessibility?.manager?.getRecommendedTimeoutMillis(ms, flags) ?: ms
     @JvmStatic external fun canGoBack(): Boolean
     @JvmStatic external fun goBack(): Boolean
+    @JvmStatic external fun hasDialog(): Boolean
     @JvmStatic fun openUri(uri: String) {
         val c = host?.context ?: return
         val i = android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(uri))
