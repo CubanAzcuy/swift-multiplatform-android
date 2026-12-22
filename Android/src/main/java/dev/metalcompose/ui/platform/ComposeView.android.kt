@@ -1,6 +1,22 @@
-package dev.metalcompose
+/*
+ * Copyright 2020 The Android Open Source Project
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *      http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
 
-// Android's side of the library: a View that replays what Swift drew, and the calls between Swift and Android.
+// Modified for MetalCompose: one view does the work of ComposeView and AndroidComposeView. It replays what Swift drew and passes on input, size,
+// insets, lifecycle and saved state; the tree itself is in Swift.
+package dev.metalcompose
 
 import dev.metalcompose.foundation.text.selection.AndroidTextFieldOverlays
 
@@ -29,214 +45,6 @@ import dev.metalcompose.ui.text.android.selection.*
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.math.ceil
-
-object Bridge {
-    /** The app's Swift code and the library, in one file. The build script puts it there. */
-    init { System.loadLibrary("ComposeApp") }
-    /** Loads it now, for an app that has its own calls into Swift. */
-    fun load() {}
-    var host: ComposeView? = null
-    val text: ByteBuffer = ByteBuffer.allocateDirect(64 * 1024).order(ByteOrder.nativeOrder())
-    private val words = text.asIntBuffer()
-    val layouts = SparseArray<Layout>()
-    private var nextText = 1
-
-    /** The window's words are in [text]; [saved] is what [save] returned before Android stopped the app. */
-    @JvmStatic external fun start(text: ByteBuffer, saved: ByteArray?)
-    @JvmStatic external fun stop(keepViewModels: Boolean)
-    @JvmStatic external fun save(): ByteArray?
-    @JvmStatic external fun update()
-    /** All in dp. */
-    @JvmStatic external fun insets(l: Float, t: Float, r: Float, b: Float, status: Float, ime: Float, imeTarget: Float)
-    @JvmStatic external fun lifecycle(to: Int)
-    @JvmStatic external fun canGoBack(): Boolean
-    @JvmStatic external fun goBack(): Boolean
-    @JvmStatic fun openUri(uri: String) {
-        val c = host?.context ?: return
-        val i = android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(uri))
-        if (c !is android.app.Activity) i.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
-        runCatching { c.startActivity(i) }.onFailure { android.util.Log.w("Compose", "Nothing opens $uri", it) }
-    }
-    @JvmStatic external fun rootLayer(): Int
-    @JvmStatic private external fun sendOutputToLog()
-    private var logging = false
-    /** While developing, what Swift prints is in the log. */
-    fun logIfDebuggable(c: Context) {
-        if (logging || c.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE == 0) return
-        logging = true; sendOutputToLog()
-    }
-    @JvmStatic external fun frame(buffer: ByteBuffer, nanos: Long): Int
-    @JvmStatic external fun copy(buffer: ByteBuffer): Int
-    @JvmStatic private external fun touch(action: Int, changed: Int, count: Int, uptime: Long)
-    /** Sends every finger of [e]. */
-    fun touch(e: MotionEvent) {
-        val action = when (e.actionMasked) {
-            MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> 0
-            MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP -> 1
-            MotionEvent.ACTION_MOVE -> 2
-            MotionEvent.ACTION_CANCEL -> 3
-            else -> return
-        }
-        for (i in 0 until e.pointerCount) {
-            val o = i * 5
-            words.put(o, e.getPointerId(i)); words.put(o + 1, e.getX(i).toRawBits()); words.put(o + 2, e.getY(i).toRawBits())
-            words.put(o + 3, e.getPressure(i).toRawBits()); words.put(o + 4, e.getToolType(i))
-        }
-        touch(action, e.getPointerId(e.actionIndex), e.pointerCount, e.eventTime)
-    }
-    fun writeWindow(w: Int, h: Int, density: Float, fontScale: Float, flags: Int) {
-        words.put(0, w); words.put(1, h); words.put(2, density.toRawBits()); words.put(3, fontScale.toRawBits()); words.put(4, flags)
-    }
-    @JvmStatic external fun stat(i: Int): Int
-    @JvmStatic external fun semantics(buffer: ByteBuffer): Int
-    @JvmStatic external fun semanticsAction(id: Int, action: Int, x: Float, y: Float, text: String?): Boolean
-    @JvmStatic external fun clearFocus()
-    @JvmStatic external fun imeEdit(op: Int, a: Int, b: Int, text: String?): Boolean
-    @JvmStatic private external fun imeField(what: Int): String?
-    @JvmStatic external fun key(code: Int, meta: Int, unicode: Int): Boolean
-    /** The focused field's text as shown, and its selection and options (null when no field is focused). */
-    fun imeText() = imeField(0) ?: ""
-    fun imeState(): ImeState { imeField(1); return ImeState(words) }
-    fun hasField() = fieldId() != 0
-    /** Which field has the focus; 0 for none. */
-    @JvmStatic external fun fieldId(): Int
-    @JvmStatic fun ime(what: Int, a: Int, b: Int, c: Int, d: Int) { host?.ime(what, a, b, c, d) }
-    @JvmStatic fun clipboard(set: String?): String? {
-        val m = host?.context?.getSystemService(android.content.ClipboardManager::class.java) ?: return null
-        if (set != null) { m.setPrimaryClip(android.content.ClipData.newPlainText("plain text", set)); return null }
-        return m.primaryClip?.getItemAt(0)?.coerceToText(host!!.context)?.toString()
-    }
-    @JvmStatic external fun suggested(start: Int, end: Int)
-    private val classifying by lazy { java.util.concurrent.Executors.newSingleThreadExecutor() }
-    /** As Compose's PlatformSelectionBehaviorsImpl: TextClassifier may not run on the main thread. */
-    @JvmStatic fun suggestSelection(text: String, start: Int, end: Int) {
-        val h = host ?: return
-        classifying.execute {
-            val r = runCatching {
-                val m = h.context.getSystemService(android.view.textclassifier.TextClassificationManager::class.java)
-                val s = m.createTextClassificationSession(android.view.textclassifier.TextClassificationContext.Builder(h.context.packageName, android.view.textclassifier.TextClassifier.WIDGET_TYPE_EDITTEXT).build())
-                s.suggestSelection(android.view.textclassifier.TextSelection.Request.Builder(text, start, end).setDefaultLocales(android.os.LocaleList.getDefault()).build()).also { s.destroy() }
-            }.getOrNull() ?: return@execute
-            h.post { suggested(r.selectionStartIndex, r.selectionEndIndex) }
-        }
-    }
-    private var wordsOf: Pair<Int, WordIterator>? = null
-    /** Questions about a paragraph; the numbers are Swift's TextQuery. */
-    @JvmStatic fun queryText(id: Int, what: Int, a: Int, x: Float): Float {
-        val l = layouts[id] ?: return 0f
-        return when (what) {
-            0 -> l.getPrimaryHorizontal(a)
-            1 -> l.getOffsetForHorizontal(a, x).toFloat()
-            4 -> l.width.toFloat()
-            5 -> {      // TextLayoutResult.getHorizontalPosition: the side of the run that the selected character is in
-                val o = if (x != 0f) maxOf(a - 1, 0) else a
-                if (l.isRtlCharAt(o) == (l.getParagraphDirection(l.getLineForOffset(a)) < 0)) l.getPrimaryHorizontal(a) else l.getSecondaryHorizontal(a)
-            }
-            6 -> if (l.isRtlCharAt(a)) 1f else 0f
-            else -> {
-                val i = wordsOf?.takeIf { it.first == id } ?: (id to WordIterator(l.text, 0, l.text.length, java.util.Locale.getDefault())).also { wordsOf = it }
-                (if (what == 2) i.second.getWordStart(a) else i.second.getWordEnd(a)).toFloat()
-            }
-        }
-    }
-
-    @JvmStatic fun requestFrame() { host?.swiftWantsFrame() }
-    @JvmStatic external fun handleTouch(which: Int, action: Int, x: Float, y: Float, slop: Float)
-    @JvmStatic external fun menu(item: Int)
-    @JvmStatic external fun magnifierWidth(px: Int)
-    /** Swift wrote what to show around the focused field into the shared buffer. */
-    @JvmStatic fun overlays() { host?.textOverlays?.update(words) }
-
-    /** Same span classes as Compose. Swift wrote nine words for each span into [text]. */
-    private fun styled(plain: String, count: Int): CharSequence {
-        val s = SpannableString(plain)
-        for (k in 0 until count) {
-            val o = k * 9; val a = words.get(o); val b = minOf(words.get(o + 1), plain.length); val has = words.get(o + 2)
-            if (a >= b) continue
-            fun set(x: Any) = s.setSpan(x, a, b, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-            if (has and 1 != 0) set(ForegroundColorSpan(words.get(o + 3)))
-            if (has and 2 != 0) set(BackgroundColorSpan(words.get(o + 4)))
-            if (has and 4 != 0) set(AbsoluteSizeSpan(Math.round(Float.fromBits(words.get(o + 5)))))
-            if (has and 8 != 0) set(FaceSpan(Typeface.create(if (words.get(o + 8) != 0) Typeface.MONOSPACE else Typeface.DEFAULT, words.get(o + 6), words.get(o + 7) != 0)))
-            if (has and 16 != 0) set(UnderlineSpan())
-            if (has and 32 != 0) set(StrikethroughSpan())
-        }
-        return s
-    }
-    private class FaceSpan(val face: Typeface) : MetricAffectingSpan() {
-        override fun updateDrawState(p: TextPaint) { p.typeface = face }
-        override fun updateMeasureState(p: TextPaint) { p.typeface = face }
-    }
-
-    private fun staticLayout(s: CharSequence, p: TextPaint, w: Int, maxLines: Int, ellipsis: Boolean): Layout {
-        val b = StaticLayout.Builder.obtain(s, 0, s.length, p, w).setIncludePad(false).setUseLineSpacingFromFallbacks(true).setMaxLines(maxLines)
-        if (ellipsis) b.setEllipsize(TextUtils.TruncateAt.END)
-        return b.build()
-    }
-    /** Swift asks for a paragraph; Android shapes and measures it. The result goes back through [text]. */
-    @JvmStatic fun measureText(plain: String, size: Float, weight: Int, italic: Boolean, width: Int, maxLines: Int, ellipsis: Boolean, mono: Boolean, spans: Int): Int {
-        val p = TextPaint(Paint.ANTI_ALIAS_FLAG)
-        p.textSize = size
-        p.typeface = Typeface.create(if (mono) Typeface.MONOSPACE else Typeface.DEFAULT, weight, italic)
-        val s = if (spans == 0) plain else styled(plain, spans)
-        // As Compose's TextLayout: text that is one simple line gets a BoringLayout, whose line is a whole number of pixels wide.
-        val boring = if (android.os.Build.VERSION.SDK_INT >= 33) BoringLayout.isBoring(s, p, TextDirectionHeuristics.FIRSTSTRONG_LTR, true, null) else BoringLayout.isBoring(s, p)
-        val w = if (width >= 0) width else boring?.width ?: (ceil(Layout.getDesiredWidth(s, p)).toInt() + 1)
-        val l = if (boring != null && boring.width <= w) {
-            val cut = if (ellipsis) TextUtils.TruncateAt.END else null
-            if (android.os.Build.VERSION.SDK_INT >= 33) BoringLayout(s, p, w, Layout.Alignment.ALIGN_NORMAL, 1f, 0f, boring, false, cut, w, true)
-            else BoringLayout(s, p, w, Layout.Alignment.ALIGN_NORMAL, 1f, 0f, boring, false, cut, w)
-        } else staticLayout(s, p, w, maxLines, ellipsis)
-        val n = l.lineCount
-        var max = 0f
-        words.put(0, n); words.put(2, if (n > 0 && l.getEllipsisCount(n - 1) > 0) 1 else 0)
-        for (i in 0 until n) {
-            val o = 3 + i * 7; val lw = l.getLineWidth(i); max = maxOf(max, lw)
-            words.put(o, l.getLineLeft(i).toRawBits()); words.put(o + 1, lw.toRawBits()); words.put(o + 2, l.getLineTop(i).toFloat().toRawBits())
-            words.put(o + 3, l.getLineBaseline(i).toFloat().toRawBits()); words.put(o + 4, l.getLineBottom(i).toFloat().toRawBits())
-            words.put(o + 5, l.getLineStart(i)); words.put(o + 6, l.getLineEnd(i))
-        }
-        // As wide as Compose makes it: text that had to wrap, or was cut, takes the width it was given.
-        if (width >= 0 && n > 0) {
-            val wrapped = (0 until n - 1).any { val e = l.getLineEnd(it); e > 0 && s[e - 1] != '\n' }
-            if (wrapped) max = w.toFloat() else if (l.getEllipsisCount(n - 1) > 0) max = minOf(w.toFloat(), ceil(Layout.getDesiredWidth(s, p)))
-        }
-        words.put(1, max.toRawBits())
-        layouts.put(nextText, l)
-        return nextText++
-    }
-}
-
-class ViewHolder(context: Context, val view: View, private val host: ComposeView) : ViewGroup(context) {
-    override fun onInitializeAccessibilityNodeInfo(info: android.view.accessibility.AccessibilityNodeInfo) { super.onInitializeAccessibilityNodeInfo(info); host.accessibility.describeHolder(this, info) }
-    val node = RenderNode("view")
-    var dirty = true
-    private var drawing = false
-    init { clipChildren = false; addView(view); importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_YES }
-    fun recordIfNeeded() {
-        if (!dirty && node.hasDisplayList()) return
-        dirty = false
-        node.setPosition(0, 0, width, height)
-        val c = node.beginRecording()
-        drawing = true
-        try { draw(c) } finally { drawing = false; node.endRecording() }
-    }
-    override fun onMeasure(w: Int, h: Int) { view.measure(w, h); setMeasuredDimension(MeasureSpec.getSize(w), MeasureSpec.getSize(h)) }
-    override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) = view.layout(0, 0, r - l, b - t)
-    override fun onDescendantInvalidated(child: View, target: View) {
-        super.onDescendantInvalidated(child, target)
-        if (drawing) postOnAnimation { dirty = true; host.invalidate() } else { dirty = true; host.invalidate() }
-    }
-}
-
-class NativeViews(context: Context) : ViewGroup(context) {
-    init { clipChildren = false }
-    override fun dispatchDraw(canvas: Canvas) {}
-    override fun onDescendantInvalidated(child: View, target: View) {}
-    override fun onMeasure(w: Int, h: Int) = setMeasuredDimension(MeasureSpec.getSize(w), MeasureSpec.getSize(h))
-    override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {}
-    override fun requestLayout() {}
-}
 
 /** Android's side of Compose's AndroidComposeView: hosts, replays the list, forwards touch. No UI logic. */
 class ComposeView(context: Context) : ViewGroup(context) {
@@ -292,7 +100,7 @@ class ComposeView(context: Context) : ViewGroup(context) {
         if (r <= l || b <= t) return
         if (!started) {
             started = true; writeWindow(r - l, b - t); Bridge.start(Bridge.text, savedState); savedState = null
-            Bridge.lifecycle(lifecycle); sendInsets(); wanted = true; holdUntilCommitted(); invalidate()
+            Bridge.lifecycle(lifecycle); insetsListener.send(); wanted = true; holdUntilCommitted(); invalidate()
         } else if (changed) sendWindow(r - l, b - t)
     }
 
@@ -307,44 +115,15 @@ class ComposeView(context: Context) : ViewGroup(context) {
         if (m.isEnabled && !m.isTouchExplorationEnabled) f = f or 16
         if (!android.animation.ValueAnimator.areAnimatorsEnabled()) f = f or 32
         if (Build.VERSION.SDK_INT >= 31 && c.fontWeightAdjustment in 1..1000) f = f or 64
-        Bridge.writeWindow(w, h, resources.displayMetrics.density, c.fontScale, f)
+        val dialog = resources.getIdentifier("config_prefDialogWidth", "dimen", "android")
+        Bridge.writeWindow(w, h, resources.displayMetrics.density, c.fontScale, f, if (dialog != 0) resources.getDimensionPixelSize(dialog) else Math.round(320 * resources.displayMetrics.density))
     }
     private fun sendWindow(w: Int = width, h: Int = height) { if (started && w > 0 && h > 0) { writeWindow(w, h); Bridge.update() } }
     override fun onConfigurationChanged(c: android.content.res.Configuration) { super.onConfigurationChanged(c); sendWindow() }
     override fun onWindowFocusChanged(has: Boolean) { super.onWindowFocusChanged(has); sendWindow() }
 
-    private var bars = android.graphics.Insets.NONE; private var status = 0; private var ime = 0; private var imeTarget = 0
-    private fun sendInsets() {
-        if (!started) return
-        val d = resources.displayMetrics.density
-        Bridge.insets(bars.left / d, bars.top / d, bars.right / d, bars.bottom / d, status / d, ime / d, imeTarget / d)
-    }
-    private var imeMoves = false
-    override fun onApplyWindowInsets(i: android.view.WindowInsets): android.view.WindowInsets {
-        if (Build.VERSION.SDK_INT >= 30) {
-            val T = android.view.WindowInsets.Type.systemBars() or android.view.WindowInsets.Type.displayCutout()
-            bars = i.getInsets(T); status = i.getInsets(android.view.WindowInsets.Type.statusBars()).top
-            imeTarget = i.getInsets(android.view.WindowInsets.Type.ime()).bottom
-            if (!imeMoves) ime = imeTarget
-        } else @Suppress("DEPRECATION") {
-            val s = i.stableInsets; val now = i.systemWindowInsets
-            bars = android.graphics.Insets.of(now.left, now.top, now.right, minOf(now.bottom, s.bottom)); status = now.top
-            ime = if (now.bottom > s.bottom) now.bottom else 0; imeTarget = ime
-        }
-        sendInsets()
-        return super.onApplyWindowInsets(i)
-    }
-    init {
-        if (Build.VERSION.SDK_INT >= 30) setWindowInsetsAnimationCallback(object : android.view.WindowInsetsAnimation.Callback(DISPATCH_MODE_STOP) {
-            private val ims = android.view.WindowInsets.Type.ime()
-            override fun onPrepare(a: android.view.WindowInsetsAnimation) { if (a.typeMask and ims != 0) imeMoves = true }
-            override fun onProgress(i: android.view.WindowInsets, running: MutableList<android.view.WindowInsetsAnimation>): android.view.WindowInsets {
-                if (imeMoves) { ime = i.getInsets(ims).bottom; sendInsets() }
-                return i
-            }
-            override fun onEnd(a: android.view.WindowInsetsAnimation) { if (a.typeMask and ims != 0) { imeMoves = false; ime = imeTarget; sendInsets() } }
-        })
-    }
+    private val insetsListener = InsetsListener(this)
+    internal fun sendInsets(values: IntArray) { if (started) { Bridge.writeWords(values); Bridge.insets() } }
 
     private var savedState: ByteArray? = null
     private class Saved(val state: android.os.Parcelable?, val swift: ByteArray?) : android.os.Parcelable {
@@ -579,6 +358,7 @@ class ComposeView(context: Context) : ViewGroup(context) {
         l0.node.endRecording()
     }
 
+    private val motionEventAdapter = MotionEventAdapter()
     private var native: ViewHolder? = null
     // The focused Swift field, as Android's input method sees it.
     private val imm by lazy { context.getSystemService(InputMethodManager::class.java) }
@@ -612,7 +392,7 @@ class ComposeView(context: Context) : ViewGroup(context) {
             4 -> post { imm.showSoftInput(this, 0) }
             5 -> performHapticFeedback(android.view.HapticFeedbackConstants.TEXT_HANDLE_MOVE)
             6 -> performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
-            7 -> performHapticFeedback(a)
+            7 -> performHapticFeedback(feedbackConstantOrFallback(a))
             8 -> imm.hideSoftInputFromWindow(windowToken, 0)
         }
     }
@@ -630,7 +410,7 @@ class ComposeView(context: Context) : ViewGroup(context) {
             for (i in 0 until holders.size()) { val h = holders.valueAt(i); if (h.isShown && e.x >= h.left && e.x < h.right && e.y >= h.top && e.y < h.bottom && h.width > 0) native = h }
         }
         native?.let { h -> val c = MotionEvent.obtain(e); c.offsetLocation(-h.left.toFloat(), -h.top.toFloat()); h.dispatchTouchEvent(c); c.recycle() }
-        if (started) Bridge.touch(e)
+        if (started) motionEventAdapter.send(e)
         return true
     }
 }

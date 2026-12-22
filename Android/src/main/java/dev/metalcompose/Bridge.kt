@@ -1,0 +1,194 @@
+package dev.metalcompose
+
+// The calls between Kotlin and Swift. Swift's half is ComposeView.jni.android.swift.
+
+import dev.metalcompose.foundation.text.selection.AndroidTextFieldOverlays
+
+import android.content.Context
+import android.os.Build
+import android.graphics.*
+import android.text.BoringLayout
+import android.text.Layout
+import android.text.TextDirectionHeuristics
+import android.text.StaticLayout
+import android.text.TextPaint
+import android.text.SpannableString
+import android.text.Spanned
+import android.text.TextUtils
+import android.text.style.*
+import android.util.SparseArray
+import android.view.MotionEvent
+import android.view.View
+import android.view.ViewGroup
+import android.view.KeyEvent
+import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputConnection
+import android.view.inputmethod.InputMethodManager
+import dev.metalcompose.foundation.text.input.internal.*
+import dev.metalcompose.ui.text.android.selection.*
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import kotlin.math.ceil
+
+object Bridge {
+    /** The app's Swift code and the library, in one file. The build script puts it there. */
+    init { System.loadLibrary("ComposeApp") }
+    /** Loads it now, for an app that has its own calls into Swift. */
+    fun load() {}
+    var host: ComposeView? = null
+    val text: ByteBuffer = ByteBuffer.allocateDirect(64 * 1024).order(ByteOrder.nativeOrder())
+    internal val words = text.asIntBuffer()
+    val layouts = SparseArray<Layout>()
+    private var nextText = 1
+
+    /** The window's words are in [text]; [saved] is what [save] returned before Android stopped the app. */
+    @JvmStatic external fun start(text: ByteBuffer, saved: ByteArray?)
+    @JvmStatic external fun stop(keepViewModels: Boolean)
+    @JvmStatic external fun save(): ByteArray?
+    @JvmStatic external fun update()
+    /** Reads what [writeWords] left: InsetsListener's numbers. */
+    @JvmStatic external fun insets()
+    fun writeWords(v: IntArray) { for (i in v.indices) words.put(i, v[i]) }
+    @JvmStatic external fun lifecycle(to: Int)
+    @JvmStatic fun recommendedTimeout(ms: Int, flags: Int) = host?.accessibility?.manager?.getRecommendedTimeoutMillis(ms, flags) ?: ms
+    @JvmStatic external fun canGoBack(): Boolean
+    @JvmStatic external fun goBack(): Boolean
+    @JvmStatic fun openUri(uri: String) {
+        val c = host?.context ?: return
+        val i = android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(uri))
+        if (c !is android.app.Activity) i.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+        runCatching { c.startActivity(i) }.onFailure { android.util.Log.w("Compose", "Nothing opens $uri", it) }
+    }
+    @JvmStatic external fun rootLayer(): Int
+    @JvmStatic private external fun sendOutputToLog()
+    private var logging = false
+    /** While developing, what Swift prints is in the log. */
+    fun logIfDebuggable(c: Context) {
+        if (logging || c.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE == 0) return
+        logging = true; sendOutputToLog()
+    }
+    @JvmStatic external fun frame(buffer: ByteBuffer, nanos: Long): Int
+    @JvmStatic external fun copy(buffer: ByteBuffer): Int
+    @JvmStatic external fun touch(action: Int, changed: Int, count: Int, uptime: Long)
+    fun writeWindow(w: Int, h: Int, density: Float, fontScale: Float, flags: Int, dialogWidth: Int) {
+        words.put(0, w); words.put(1, h); words.put(2, density.toRawBits()); words.put(3, fontScale.toRawBits()); words.put(4, flags); words.put(5, dialogWidth)
+    }
+    @JvmStatic external fun stat(i: Int): Int
+    @JvmStatic external fun semantics(buffer: ByteBuffer): Int
+    @JvmStatic external fun semanticsAction(id: Int, action: Int, x: Float, y: Float, text: String?): Boolean
+    @JvmStatic external fun clearFocus()
+    @JvmStatic external fun imeEdit(op: Int, a: Int, b: Int, text: String?): Boolean
+    @JvmStatic private external fun imeField(what: Int): String?
+    @JvmStatic external fun key(code: Int, meta: Int, unicode: Int): Boolean
+    /** The focused field's text as shown, and its selection and options (null when no field is focused). */
+    fun imeText() = imeField(0) ?: ""
+    fun imeState(): ImeState { imeField(1); return ImeState(words) }
+    fun hasField() = fieldId() != 0
+    /** Which field has the focus; 0 for none. */
+    @JvmStatic external fun fieldId(): Int
+    @JvmStatic fun ime(what: Int, a: Int, b: Int, c: Int, d: Int) { host?.ime(what, a, b, c, d) }
+    @JvmStatic fun clipboard(set: String?): String? {
+        val m = host?.context?.getSystemService(android.content.ClipboardManager::class.java) ?: return null
+        if (set != null) { m.setPrimaryClip(android.content.ClipData.newPlainText("plain text", set)); return null }
+        return m.primaryClip?.getItemAt(0)?.coerceToText(host!!.context)?.toString()
+    }
+    @JvmStatic external fun suggested(start: Int, end: Int)
+    private val classifying by lazy { java.util.concurrent.Executors.newSingleThreadExecutor() }
+    /** As Compose's PlatformSelectionBehaviorsImpl: TextClassifier may not run on the main thread. */
+    @JvmStatic fun suggestSelection(text: String, start: Int, end: Int) {
+        val h = host ?: return
+        classifying.execute {
+            val r = runCatching {
+                val m = h.context.getSystemService(android.view.textclassifier.TextClassificationManager::class.java)
+                val s = m.createTextClassificationSession(android.view.textclassifier.TextClassificationContext.Builder(h.context.packageName, android.view.textclassifier.TextClassifier.WIDGET_TYPE_EDITTEXT).build())
+                s.suggestSelection(android.view.textclassifier.TextSelection.Request.Builder(text, start, end).setDefaultLocales(android.os.LocaleList.getDefault()).build()).also { s.destroy() }
+            }.getOrNull() ?: return@execute
+            h.post { suggested(r.selectionStartIndex, r.selectionEndIndex) }
+        }
+    }
+    private var wordsOf: Pair<Int, WordIterator>? = null
+    /** Questions about a paragraph; the numbers are Swift's TextQuery. */
+    @JvmStatic fun queryText(id: Int, what: Int, a: Int, x: Float): Float {
+        val l = layouts[id] ?: return 0f
+        return when (what) {
+            0 -> l.getPrimaryHorizontal(a)
+            1 -> l.getOffsetForHorizontal(a, x).toFloat()
+            4 -> l.width.toFloat()
+            5 -> {      // TextLayoutResult.getHorizontalPosition: the side of the run that the selected character is in
+                val o = if (x != 0f) maxOf(a - 1, 0) else a
+                if (l.isRtlCharAt(o) == (l.getParagraphDirection(l.getLineForOffset(a)) < 0)) l.getPrimaryHorizontal(a) else l.getSecondaryHorizontal(a)
+            }
+            6 -> if (l.isRtlCharAt(a)) 1f else 0f
+            else -> {
+                val i = wordsOf?.takeIf { it.first == id } ?: (id to WordIterator(l.text, 0, l.text.length, java.util.Locale.getDefault())).also { wordsOf = it }
+                (if (what == 2) i.second.getWordStart(a) else i.second.getWordEnd(a)).toFloat()
+            }
+        }
+    }
+
+    @JvmStatic fun requestFrame() { host?.swiftWantsFrame() }
+    @JvmStatic external fun handleTouch(which: Int, action: Int, x: Float, y: Float, slop: Float)
+    @JvmStatic external fun menu(item: Int)
+    @JvmStatic external fun magnifierWidth(px: Int)
+    /** Swift wrote what to show around the focused field into the shared buffer. */
+    @JvmStatic fun overlays() { host?.textOverlays?.update(words) }
+
+    /** Same span classes as Compose. Swift wrote nine words for each span into [text]. */
+    private fun styled(plain: String, count: Int): CharSequence {
+        val s = SpannableString(plain)
+        for (k in 0 until count) {
+            val o = k * 9; val a = words.get(o); val b = minOf(words.get(o + 1), plain.length); val has = words.get(o + 2)
+            if (a >= b) continue
+            fun set(x: Any) = s.setSpan(x, a, b, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            if (has and 1 != 0) set(ForegroundColorSpan(words.get(o + 3)))
+            if (has and 2 != 0) set(BackgroundColorSpan(words.get(o + 4)))
+            if (has and 4 != 0) set(AbsoluteSizeSpan(Math.round(Float.fromBits(words.get(o + 5)))))
+            if (has and 8 != 0) set(FaceSpan(Typeface.create(if (words.get(o + 8) != 0) Typeface.MONOSPACE else Typeface.DEFAULT, words.get(o + 6), words.get(o + 7) != 0)))
+            if (has and 16 != 0) set(UnderlineSpan())
+            if (has and 32 != 0) set(StrikethroughSpan())
+        }
+        return s
+    }
+    private class FaceSpan(val face: Typeface) : MetricAffectingSpan() {
+        override fun updateDrawState(p: TextPaint) { p.typeface = face }
+        override fun updateMeasureState(p: TextPaint) { p.typeface = face }
+    }
+
+    private fun staticLayout(s: CharSequence, p: TextPaint, w: Int, maxLines: Int, ellipsis: Boolean): Layout {
+        val b = StaticLayout.Builder.obtain(s, 0, s.length, p, w).setIncludePad(false).setUseLineSpacingFromFallbacks(true).setMaxLines(maxLines)
+        if (ellipsis) b.setEllipsize(TextUtils.TruncateAt.END)
+        return b.build()
+    }
+    /** Swift asks for a paragraph; Android shapes and measures it. The result goes back through [text]. */
+    @JvmStatic fun measureText(plain: String, size: Float, weight: Int, italic: Boolean, width: Int, maxLines: Int, ellipsis: Boolean, mono: Boolean, spans: Int): Int {
+        val p = TextPaint(Paint.ANTI_ALIAS_FLAG)
+        p.textSize = size
+        p.typeface = Typeface.create(if (mono) Typeface.MONOSPACE else Typeface.DEFAULT, weight, italic)
+        val s = if (spans == 0) plain else styled(plain, spans)
+        // As Compose's TextLayout: text that is one simple line gets a BoringLayout, whose line is a whole number of pixels wide.
+        val boring = if (android.os.Build.VERSION.SDK_INT >= 33) BoringLayout.isBoring(s, p, TextDirectionHeuristics.FIRSTSTRONG_LTR, true, null) else BoringLayout.isBoring(s, p)
+        val w = if (width >= 0) width else boring?.width ?: (ceil(Layout.getDesiredWidth(s, p)).toInt() + 1)
+        val l = if (boring != null && boring.width <= w) {
+            val cut = if (ellipsis) TextUtils.TruncateAt.END else null
+            if (android.os.Build.VERSION.SDK_INT >= 33) BoringLayout(s, p, w, Layout.Alignment.ALIGN_NORMAL, 1f, 0f, boring, false, cut, w, true)
+            else BoringLayout(s, p, w, Layout.Alignment.ALIGN_NORMAL, 1f, 0f, boring, false, cut, w)
+        } else staticLayout(s, p, w, maxLines, ellipsis)
+        val n = l.lineCount
+        var max = 0f
+        words.put(0, n); words.put(2, if (n > 0 && l.getEllipsisCount(n - 1) > 0) 1 else 0)
+        for (i in 0 until n) {
+            val o = 3 + i * 7; val lw = l.getLineWidth(i); max = maxOf(max, lw)
+            words.put(o, l.getLineLeft(i).toRawBits()); words.put(o + 1, lw.toRawBits()); words.put(o + 2, l.getLineTop(i).toFloat().toRawBits())
+            words.put(o + 3, l.getLineBaseline(i).toFloat().toRawBits()); words.put(o + 4, l.getLineBottom(i).toFloat().toRawBits())
+            words.put(o + 5, l.getLineStart(i)); words.put(o + 6, l.getLineEnd(i))
+        }
+        // As wide as Compose makes it: text that had to wrap, or was cut, takes the width it was given.
+        if (width >= 0 && n > 0) {
+            val wrapped = (0 until n - 1).any { val e = l.getLineEnd(it); e > 0 && s[e - 1] != '\n' }
+            if (wrapped) max = w.toFloat() else if (l.getEllipsisCount(n - 1) > 0) max = minOf(w.toFloat(), ceil(Layout.getDesiredWidth(s, p)))
+        }
+        words.put(1, max.toRawBits())
+        layouts.put(nextText, l)
+        return nextText++
+    }
+}
