@@ -1,0 +1,85 @@
+/*
+ * Copyright 2023 The Android Open Source Project
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *      http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+// From androidx.compose.foundation 1.12.1. Changed here: the session is Swift (`Bridge.imeEdit`); no handwriting gestures,
+// cursor anchor updates, styled composing text or rich content yet.
+package dev.metalcompose.foundation.text.input.internal
+
+import android.os.Bundle
+import android.os.Handler
+import android.text.TextUtils
+import android.view.KeyEvent
+import android.view.View
+import android.view.inputmethod.*
+import dev.metalcompose.Bridge
+
+/** Holds no text of its own: every question and every edit goes to the field in Swift. */
+class StatelessInputConnection(private val view: View) : InputConnection {
+    private val text get() = Bridge.imeText()
+    private val state get() = Bridge.imeState()
+    private fun edit(op: Int, a: Int = 0, b: Int = 0, text: String? = null) = Bridge.imeEdit(op, a, b, text)
+    /** A connection serves one field. Once another has the focus it answers nothing, as Compose's NullableInputConnectionWrapper. */
+    private val field = Bridge.fieldId()
+    private var closed = false
+    private val open get() = !closed && Bridge.fieldId() == field
+
+    override fun beginBatchEdit() = open && edit(8)
+    override fun endBatchEdit() = open && edit(9)
+    override fun closeConnection() { if (open) edit(10); closed = true }
+
+    override fun commitText(text: CharSequence?, newCursorPosition: Int): Boolean { if (!open) return false; if (text != null) edit(1, newCursorPosition, 0, text.toString()); return true }
+    override fun setComposingRegion(start: Int, end: Int): Boolean { if (!open) return false; edit(2, start, end); return true }
+    override fun setComposingText(text: CharSequence?, newCursorPosition: Int): Boolean { if (!open) return false; if (text != null) edit(3, newCursorPosition, 0, text.toString()); return true }
+    override fun deleteSurroundingText(beforeLength: Int, afterLength: Int): Boolean { if (!open) return false; edit(4, beforeLength, afterLength); return true }
+    override fun deleteSurroundingTextInCodePoints(beforeLength: Int, afterLength: Int): Boolean { if (!open) return false; edit(5, beforeLength, afterLength); return true }
+    override fun setSelection(start: Int, end: Int): Boolean { if (!open) return false; edit(6, start, end); return true }
+    override fun finishComposingText(): Boolean { if (!open) return false; edit(7); return true }
+    override fun sendKeyEvent(event: KeyEvent): Boolean { if (!open) return false; view.context.getSystemService(InputMethodManager::class.java).dispatchKeyEventFromInputMethod(view, event); return true }
+
+    override fun getTextBeforeCursor(maxChars: Int, flags: Int): CharSequence? { if (!open) return null; val s = state; return text.substring(maxOf(0, s.selMin - maxChars), s.selMin) }
+    override fun getTextAfterCursor(maxChars: Int, flags: Int): CharSequence? { if (!open) return null; val s = state; val t = text; return t.substring(s.selMax, minOf(t.length.toLong(), s.selMax.toLong() + maxChars).toInt()) }
+    override fun getSelectedText(flags: Int): CharSequence? { if (!open) return null; val s = state; return if (s.selMin == s.selMax) null else text.substring(s.selMin, s.selMax) }
+    override fun requestCursorUpdates(cursorUpdateMode: Int) = true
+    override fun getExtractedText(request: ExtractedTextRequest?, flags: Int): ExtractedText? {
+        if (!open) return null
+        val s = state; val t = text
+        return ExtractedText().apply {
+            text = t; startOffset = 0; partialEndOffset = t.length; partialStartOffset = -1     // -1 means full text
+            selectionStart = s.selMin; selectionEnd = s.selMax; this.flags = if ('\n' in t) 0 else ExtractedText.FLAG_SINGLE_LINE
+        }
+    }
+    override fun getCursorCapsMode(reqModes: Int) = if (!open) 0 else TextUtils.getCapsMode(text, state.selMin, reqModes)
+
+    override fun performContextMenuAction(id: Int): Boolean {
+        if (!open) return false
+        when (id) {
+            android.R.id.selectAll -> edit(6, 0, text.length)
+            android.R.id.cut -> sendSynthesizedKeyEvent(KeyEvent.KEYCODE_CUT)
+            android.R.id.copy -> sendSynthesizedKeyEvent(KeyEvent.KEYCODE_COPY)
+            android.R.id.paste -> sendSynthesizedKeyEvent(KeyEvent.KEYCODE_PASTE)
+        }
+        return false
+    }
+    private fun sendSynthesizedKeyEvent(code: Int) { sendKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, code)); sendKeyEvent(KeyEvent(KeyEvent.ACTION_UP, code)) }
+    override fun performEditorAction(editorAction: Int): Boolean { if (!open) return false; edit(11, editorAction); return true }
+
+    override fun commitCompletion(text: CompletionInfo?) = false
+    override fun commitCorrection(correctionInfo: CorrectionInfo?) = true
+    override fun getHandler(): Handler? = null
+    override fun clearMetaKeyStates(states: Int) = false
+    override fun reportFullscreenMode(enabled: Boolean) = false
+    override fun performPrivateCommand(action: String?, data: Bundle?) = true
+    override fun commitContent(inputContentInfo: InputContentInfo, flags: Int, opts: Bundle?) = false
+}
