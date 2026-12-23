@@ -23,6 +23,7 @@ import android.os.Build
 import android.view.*
 import android.widget.Magnifier
 import dev.metalcompose.Bridge
+import dev.metalcompose.ComposeView
 import dev.metalcompose.foundation.text.contextmenu.internal.AndroidTextContextMenuToolbarProvider
 import java.nio.IntBuffer
 import kotlin.math.ceil
@@ -42,7 +43,7 @@ private object HandleImageCache {
 }
 
 /** One handle in a window of its own, so that it may hang out of the field and over other views. [kind]: 0 cursor, 1 start, 2 end. */
-private class HandleView(private val host: View, private val kind: Int) : View(host.context) {
+private class HandleView(private val host: ComposeView, private val kind: Int) : View(host.context) {
     private val density = resources.displayMetrics.density
     private val target = (40 * density).roundToInt()
     private val w = ((if (kind == 0) 25 * 2 / (1 + 1.41421356f) else 25f) * density).roundToInt()
@@ -84,13 +85,13 @@ private class HandleView(private val host: View, private val kind: Int) : View(h
     }
     @Suppress("ClickableViewAccessibility")
     override fun onTouchEvent(e: MotionEvent): Boolean {
-        if (e.actionMasked <= MotionEvent.ACTION_CANCEL) Bridge.handleTouch(kind, e.actionMasked, e.rawX, e.rawY, slop)
+        if (e.actionMasked <= MotionEvent.ACTION_CANCEL) host.mine { Bridge.handleTouch(kind, e.actionMasked, e.rawX, e.rawY, slop) }
         return true
     }
 }
 
 /** Everything around the focused field that is not drawn in it: handles, menu, magnifier. Swift's TextFieldOverlays says what to show. */
-class AndroidTextFieldOverlays(private val host: View) {
+class AndroidTextFieldOverlays(private val host: ComposeView) {
     private val handles by lazy { List(3) { HandleView(host, it) } }
     private val toolbar = AndroidTextContextMenuToolbarProvider(host)
     private var magnifier: Magnifier? = null
@@ -106,7 +107,7 @@ class AndroidTextFieldOverlays(private val host: View) {
         if (Build.VERSION.SDK_INT < 28) return
         if (v[19] != 0) {
             @Suppress("DEPRECATION")
-            val m = magnifier ?: Magnifier(host).also { magnifier = it; Bridge.magnifierWidth(it.width) }
+            val m = magnifier ?: Magnifier(host).also { magnifier = it; host.mine { Bridge.magnifierWidth(it.width) } }
             magnified = PointF(f(20), f(21)); m.show(f(20), f(21))
         } else if (magnified != null) { magnified = null; magnifier?.dismiss(); magnifier = null }
     }

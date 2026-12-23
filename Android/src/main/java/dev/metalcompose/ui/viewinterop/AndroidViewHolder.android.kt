@@ -102,7 +102,7 @@ class ViewHolder(context: Context, val view: View, private val host: ComposeView
     }
 
     // Touch.
-    override fun requestDisallowInterceptTouchEvent(disallow: Boolean) { Bridge.viewDisallowsIntercept(viewId, disallow); super.requestDisallowInterceptTouchEvent(disallow) }
+    override fun requestDisallowInterceptTouchEvent(disallow: Boolean) { host.mine { Bridge.viewDisallowsIntercept(viewId, disallow) }; super.requestDisallowInterceptTouchEvent(disallow) }
     override fun shouldDelayChildPressedState() = true
     private var downLeft = 0; private var downTop = 0
     fun touch(e: MotionEvent, cancel: Boolean): Boolean {
@@ -115,7 +115,7 @@ class ViewHolder(context: Context, val view: View, private val host: ComposeView
         return dispatchTouchEvent(c).also { c.recycle() }
     }
     override fun requestChildRectangleOnScreen(child: View, r: Rect, immediate: Boolean): Boolean {
-        Bridge.viewIntoView(viewId, r.left, r.top, r.right, r.bottom)
+        host.mine { Bridge.viewIntoView(viewId, r.left, r.top, r.right, r.bottom) }
         return true     // Compose doesn't tell whether this caused a scroll
     }
 
@@ -123,14 +123,14 @@ class ViewHolder(context: Context, val view: View, private val host: ComposeView
     override fun onStartNestedScroll(child: View, target: View, axes: Int) = axes and (SCROLL_AXIS_VERTICAL or SCROLL_AXIS_HORIZONTAL) != 0
     override fun onNestedPreScroll(target: View, dx: Int, dy: Int, consumed: IntArray) {
         if (!isNestedScrollingEnabled) return
-        val c = Bridge.viewScroll(viewId, true, 0, 0, dx, dy)
+        val c = host.mine { Bridge.viewScroll(viewId, true, 0, 0, dx, dy) }
         consumed[0] = (c shr 32).toInt(); consumed[1] = c.toInt()
     }
     override fun onNestedScroll(target: View, dxConsumed: Int, dyConsumed: Int, dxUnconsumed: Int, dyUnconsumed: Int) {
-        if (isNestedScrollingEnabled) Bridge.viewScroll(viewId, false, dxConsumed, dyConsumed, dxUnconsumed, dyUnconsumed)
+        if (isNestedScrollingEnabled) host.mine { Bridge.viewScroll(viewId, false, dxConsumed, dyConsumed, dxUnconsumed, dyUnconsumed) }
     }
-    override fun onNestedPreFling(target: View, vx: Float, vy: Float): Boolean { if (isNestedScrollingEnabled) Bridge.viewFling(viewId, true, false, vx, vy); return false }
-    override fun onNestedFling(target: View, vx: Float, vy: Float, consumed: Boolean): Boolean { if (isNestedScrollingEnabled) Bridge.viewFling(viewId, false, consumed, vx, vy); return false }
+    override fun onNestedPreFling(target: View, vx: Float, vy: Float): Boolean { if (isNestedScrollingEnabled) host.mine { Bridge.viewFling(viewId, true, false, vx, vy) }; return false }
+    override fun onNestedFling(target: View, vx: Float, vy: Float, consumed: Boolean): Boolean { if (isNestedScrollingEnabled) host.mine { Bridge.viewFling(viewId, false, consumed, vx, vy) }; return false }
     override fun isNestedScrollingEnabled() = view.isNestedScrollingEnabled
 
     // Insets: what is left of them where the view stands.

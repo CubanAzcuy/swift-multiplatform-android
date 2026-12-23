@@ -37,10 +37,11 @@ import android.view.textclassifier.TextClassificationContext
 import android.view.textclassifier.TextClassificationManager
 import android.view.textclassifier.TextClassifier
 import dev.metalcompose.Bridge
+import dev.metalcompose.ComposeView
 import java.util.concurrent.Executors
 
 /** Android's floating toolbar for the focused field. */
-class AndroidTextContextMenuToolbarProvider(private val view: View) {
+class AndroidTextContextMenuToolbarProvider(private val view: ComposeView) {
     private var mode: ActionMode? = null
     private var rect = RectF()
     private var items = 0
@@ -51,7 +52,7 @@ class AndroidTextContextMenuToolbarProvider(private val view: View) {
     fun show(at: RectF, which: Int) {
         val moved = at != rect
         rect = at; items = which
-        val s = Bridge.imeText(); val st = Bridge.imeState()
+        val s = view.mine { Bridge.imeText() }; val st = view.mine { Bridge.imeState() }
         val changed = s != text || st.selMin != min || st.selMax != max
         text = s; min = st.selMin; max = st.selMax
         if (!wanted) { wanted = true; mode = view.startActionMode(callback, ActionMode.TYPE_FLOATING); classify() }
@@ -77,7 +78,7 @@ class AndroidTextContextMenuToolbarProvider(private val view: View) {
         known?.actions?.firstOrNull()?.let { assist(menu, order++, true, it) }
         fun edit(bit: Int, id: Int, title: Int) {
             if (items and (1 shl bit) == 0) return
-            menu.add(2, id, order++, title).apply { setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS); setOnMenuItemClickListener { if (bit != 3) mode?.finish(); Bridge.menu(bit); true } }
+            menu.add(2, id, order++, title).apply { setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS); setOnMenuItemClickListener { if (bit != 3) mode?.finish(); view.mine { Bridge.menu(bit) }; true } }
         }
         edit(0, android.R.id.cut, android.R.string.cut)
         edit(1, android.R.id.copy, android.R.string.copy)

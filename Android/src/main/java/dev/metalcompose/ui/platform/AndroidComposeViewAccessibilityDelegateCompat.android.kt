@@ -477,7 +477,7 @@ internal class AndroidComposeViewAccessibilityDelegateCompat(private val view: C
         n.links.forEachIndexed { i, l ->
             if (l.start < 0 || l.end > text.length || l.start >= l.end) return@forEachIndexed
             val span = l.url?.let { URLSpan(it) } ?: object : ClickableSpan() {
-                override fun onClick(widget: View) { Bridge.semanticsAction(n.id, 2000 + i, 0f, 0f, null) }
+                override fun onClick(widget: View) { view.mine { Bridge.semanticsAction(n.id, 2000 + i, 0f, 0f, null) } }
             }
             out.setSpan(span, l.start, l.end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         }
@@ -561,7 +561,7 @@ internal class AndroidComposeViewAccessibilityDelegateCompat(private val view: C
     override fun performAction(virtualViewId: Int, action: Int, arguments: Bundle?): Boolean {
         update()
         val n = current[virtualViewId]?.first ?: return false
-        fun run(bit: Int, x: Float = 0f, y: Float = 0f, text: String? = null) = n.has(bit) && Bridge.semanticsAction(n.id, bit, x, y, text)
+        fun run(bit: Int, x: Float = 0f, y: Float = 0f, text: String? = null) = n.has(bit) && view.mine { Bridge.semanticsAction(n.id, bit, x, y, text) }
         when (action) {
             AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS -> return requestAccessibilityFocus(virtualViewId)
             AccessibilityNodeInfo.ACTION_CLEAR_ACCESSIBILITY_FOCUS -> return clearAccessibilityFocus(virtualViewId)
@@ -587,7 +587,7 @@ internal class AndroidComposeViewAccessibilityDelegateCompat(private val view: C
             android.R.id.accessibilityActionSetProgress -> arguments != null && arguments.containsKey(AccessibilityNodeInfo.ACTION_ARGUMENT_PROGRESS_VALUE) &&
                 run(SetProgress, arguments.getFloat(AccessibilityNodeInfo.ACTION_ARGUMENT_PROGRESS_VALUE))
             AccessibilityNodeInfo.ACTION_FOCUS -> { if (view.isInTouchMode) view.requestFocusFromTouch(); run(RequestFocus) }
-            AccessibilityNodeInfo.ACTION_CLEAR_FOCUS -> if (n.focused == 1) { Bridge.clearFocus(); true } else false
+            AccessibilityNodeInfo.ACTION_CLEAR_FOCUS -> if (n.focused == 1) { view.mine { Bridge.clearFocus() }; true } else false
             AccessibilityNodeInfo.ACTION_SET_TEXT -> run(SetText, text = arguments?.getCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE)?.toString() ?: "")
             AccessibilityNodeInfo.ACTION_EXPAND -> run(Expand)
             AccessibilityNodeInfo.ACTION_COLLAPSE -> run(Collapse)
@@ -600,7 +600,7 @@ internal class AndroidComposeViewAccessibilityDelegateCompat(private val view: C
             else -> {
                 val label = customIds[n.id]?.entries?.firstOrNull { it.value == action }?.key ?: return false
                 val k = n.customActions.indexOf(label)
-                k >= 0 && Bridge.semanticsAction(n.id, 1000 + k, 0f, 0f, null)
+                k >= 0 && view.mine { Bridge.semanticsAction(n.id, 1000 + k, 0f, 0f, null) }
             }
         }
     }
@@ -613,7 +613,7 @@ internal class AndroidComposeViewAccessibilityDelegateCompat(private val view: C
         if ((forward || backward) && p != null && n.has(SetProgress)) {
             val hi = max(p.start, p.end); val lo = min(p.start, p.end)
             val step = if (p.steps > 0) (hi - lo) / (p.steps + 1) else (hi - lo) / AccessibilitySliderStepsCount
-            return Bridge.semanticsAction(n.id, SetProgress, p.current + if (backward) -step else step, 0f, null)
+            return view.mine { Bridge.semanticsAction(n.id, SetProgress, p.current + if (backward) -step else step, 0f, null) }
         }
         if (!n.has(ScrollBy)) return false
         n.horizontal?.let { x ->
@@ -623,7 +623,7 @@ internal class AndroidComposeViewAccessibilityDelegateCompat(private val view: C
             if (x.reverseScrolling) d = -d
             if (view.layoutDirection == View.LAYOUT_DIRECTION_RTL && (left || right)) d = -d
             if (x.canScroll(d)) return if (n.has(PageLeft) || n.has(PageRight)) run(n, if (d > 0) PageRight else PageLeft)
-                else Bridge.semanticsAction(n.id, ScrollBy, d, 0f, null)
+                else view.mine { Bridge.semanticsAction(n.id, ScrollBy, d, 0f, null) }
         }
         n.vertical?.let { y ->
             if (!(up || down || forward || backward)) return@let
@@ -631,11 +631,11 @@ internal class AndroidComposeViewAccessibilityDelegateCompat(private val view: C
             if (up || backward) d = -d
             if (y.reverseScrolling) d = -d
             if (y.canScroll(d)) return if (n.has(PageUp) || n.has(PageDown)) run(n, if (d > 0) PageDown else PageUp)
-                else Bridge.semanticsAction(n.id, ScrollBy, 0f, d, null)
+                else view.mine { Bridge.semanticsAction(n.id, ScrollBy, 0f, d, null) }
         }
         return false
     }
-    private fun run(n: Node, action: Int) = n.has(action) && Bridge.semanticsAction(n.id, action, 0f, 0f, null)
+    private fun run(n: Node, action: Int) = n.has(action) && view.mine { Bridge.semanticsAction(n.id, action, 0f, 0f, null) }
 
     /** Scrolls each scrolling ancestor the least that shows the whole node. TalkBack asks for this as it moves. */
     private fun scrollOntoScreen(n: Node): Boolean {
@@ -652,7 +652,7 @@ internal class AndroidComposeViewAccessibilityDelegateCompat(private val view: C
                 if (p.horizontal?.reverseScrolling == true) x = -x
                 if (view.layoutDirection == View.LAYOUT_DIRECTION_RTL) x = -x
                 if (p.vertical?.reverseScrolling == true) y = -y
-                if (x != 0 || y != 0) done = Bridge.semanticsAction(p.id, ScrollBy, x.toFloat(), y.toFloat(), null) || done
+                if (x != 0 || y != 0) done = view.mine { Bridge.semanticsAction(p.id, ScrollBy, x.toFloat(), y.toFloat(), null) } || done
                 movedX += dx; movedY += dy
             }
             p = p.parent
@@ -734,7 +734,7 @@ internal class AndroidComposeViewAccessibilityDelegateCompat(private val view: C
         return it
     }
     private fun setSelection(n: Node, start: Int, end: Int): Boolean {
-        if (n.has(SetSelection) && n.enabled) return Bridge.semanticsAction(n.id, SetSelection, start.toFloat(), end.toFloat(), null)
+        if (n.has(SetSelection) && n.enabled) return view.mine { Bridge.semanticsAction(n.id, SetSelection, start.toFloat(), end.toFloat(), null) }
         if (start == end && end == cursor) return false
         val text = n.iterableText ?: return false
         cursor = if (start >= 0 && start == end && end <= text.length) start else Undefined

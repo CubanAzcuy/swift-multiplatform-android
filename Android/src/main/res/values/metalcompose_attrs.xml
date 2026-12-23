@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <declare-styleable name="ComposeView">
+        <!-- The screen's name in Swift: ComposeApp.setContent("name"). -->
+        <attr name="screen" format="string" />
+    </declare-styleable>
+</resources>

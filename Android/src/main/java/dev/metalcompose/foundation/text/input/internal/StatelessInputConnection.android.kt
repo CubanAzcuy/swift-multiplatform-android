@@ -24,16 +24,17 @@ import android.view.KeyEvent
 import android.view.View
 import android.view.inputmethod.*
 import dev.metalcompose.Bridge
+import dev.metalcompose.ComposeView
 
 /** Holds no text of its own: every question and every edit goes to the field in Swift. */
-class StatelessInputConnection(private val view: View) : InputConnection {
-    private val text get() = Bridge.imeText()
-    private val state get() = Bridge.imeState()
-    private fun edit(op: Int, a: Int = 0, b: Int = 0, text: String? = null) = Bridge.imeEdit(op, a, b, text)
+class StatelessInputConnection(private val view: ComposeView) : InputConnection {
+    private val text get() = Bridge.on(view) { Bridge.imeText() }
+    private val state get() = Bridge.on(view) { Bridge.imeState() }
+    private fun edit(op: Int, a: Int = 0, b: Int = 0, text: String? = null) = Bridge.on(view) { Bridge.imeEdit(op, a, b, text) }
     /** A connection serves one field. Once another has the focus it answers nothing, as Compose's NullableInputConnectionWrapper. */
-    private val field = Bridge.fieldId()
+    private val field = Bridge.on(view) { Bridge.fieldId() }
     private var closed = false
-    private val open get() = !closed && Bridge.fieldId() == field
+    private val open get() = !closed && view.started && Bridge.on(view) { Bridge.fieldId() } == field
 
     override fun beginBatchEdit() = open && edit(8)
     override fun endBatchEdit() = open && edit(9)

@@ -37,17 +37,43 @@ object Bridge {
     init { System.loadLibrary("ComposeApp") }
     /** Loads it now, for an app that has its own calls into Swift. */
     fun load() {}
+    /** The view that Swift's calls are about, and Kotlin's: see [on]. */
     @Volatile var host: ComposeView? = null
-        set(v) { field = v; if (v != null) app = v.context.applicationContext }
+        private set
+    /** The views with content, by their numbers. */
+    private val views = SparseArray<ComposeView>()
+    private var lastView = 0
+    fun nextViewNumber() = ++lastView
+    fun select(v: ComposeView?) {
+        if (host === v) return
+        host = v
+        if (v != null) app = v.context.applicationContext
+        current(v?.number ?: 0)
+    }
+    /** Makes [v] the view of the calls in [block]: every entry from Android goes through this. */
+    internal inline fun <T> on(v: ComposeView, block: () -> T): T {
+        val was = host
+        select(v)
+        try { return block() } finally { if (was !== v && was != null && was.started) select(was) }
+    }
+    internal fun started(v: ComposeView) { views.put(v.number, v) }
+    internal fun stopped(v: ComposeView) { views.remove(v.number); if (host === v) select(null) }
+    /** Swift's way to reach a view that isn't the current one; returns the one before. */
+    @JvmStatic fun selectView(number: Int): Int { val was = host?.number ?: 0; select(views[number]); return was }
+    @JvmStatic private external fun current(view: Int)
+    @JvmStatic external fun clearViewModels(store: Int)
     val text: ByteBuffer = ByteBuffer.allocateDirect(64 * 1024).order(ByteOrder.nativeOrder())
     internal val words = text.asIntBuffer()
     val pictures = SparseArray<android.graphics.Bitmap>()
     val layouts = SparseArray<Layout>()
     private var nextText = 1
 
-    /** The window's words are in [text]; [saved] is what [save] returned before Android stopped the app. */
-    @JvmStatic external fun start(text: ByteBuffer, saved: ByteArray?)
-    @JvmStatic external fun stop(keepViewModels: Boolean)
+    /**
+     * Content for view [view]: the screen of that name (empty: the app's), the activity's view model store (0: none), the window's
+     * words in [text], and what [save] returned before.
+     */
+    @JvmStatic external fun start(view: Int, screen: String, store: Int, text: ByteBuffer, saved: ByteArray?)
+    @JvmStatic external fun stop()
     @JvmStatic external fun save(): ByteArray?
     @JvmStatic external fun update()
     /** Reads what [writeWords] left: InsetsListener's numbers. */
@@ -121,7 +147,7 @@ object Bridge {
                 val s = m.createTextClassificationSession(android.view.textclassifier.TextClassificationContext.Builder(h.context.packageName, android.view.textclassifier.TextClassifier.WIDGET_TYPE_EDITTEXT).build())
                 s.suggestSelection(android.view.textclassifier.TextSelection.Request.Builder(text, start, end).setDefaultLocales(android.os.LocaleList.getDefault()).build()).also { s.destroy() }
             }.getOrNull() ?: return@execute
-            h.post { suggested(r.selectionStartIndex, r.selectionEndIndex) }
+            h.post { if (h.started) on(h) { suggested(r.selectionStartIndex, r.selectionEndIndex) } }
         }
     }
     private var wordsOf: Pair<Int, WordIterator>? = null
@@ -231,8 +257,8 @@ object Bridge {
     @JvmStatic external fun viewScroll(id: Int, before: Boolean, usedX: Int, usedY: Int, dx: Int, dy: Int): Long
     @JvmStatic external fun viewFling(id: Int, before: Boolean, consumed: Boolean, vx: Float, vy: Float)
 
-    @JvmStatic fun requestFrame() { host?.swiftWantsFrame() }
-    @JvmStatic fun watchFrames(on: Boolean) { host?.watchFrames(on) }
+    @JvmStatic fun requestFrame(view: Int) { views[view]?.swiftWantsFrame() }
+    @JvmStatic fun watchFrames(view: Int, on: Boolean) { views[view]?.watchFrames(on) }
     /** Android's times for a frame it has shown, in nanoseconds. */
     @JvmStatic external fun frameShown(vsync: Long, total: Long, gpu: Long, deadline: Long, hz: Float)
     @JvmStatic external fun handleTouch(which: Int, action: Int, x: Float, y: Float, slop: Float)
