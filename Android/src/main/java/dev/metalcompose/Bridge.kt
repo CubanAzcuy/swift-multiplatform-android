@@ -2,6 +2,7 @@ package dev.metalcompose
 
 // The calls between Kotlin and Swift. Swift's half is ComposeView.jni.android.swift.
 
+import dev.metalcompose.ui.text.android.style.LineHeightStyleSpan
 import dev.metalcompose.foundation.text.selection.AndroidTextFieldOverlays
 
 import android.content.Context
@@ -143,7 +144,7 @@ object Bridge {
         val m = host?.resources?.displayMetrics ?: return px
         @Suppress("DEPRECATION") return if (m.scaledDensity == m.density) px else android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_SP, px / m.density, m)
     }
-    private fun styled(plain: String, count: Int): CharSequence {
+    private fun styled(plain: String, count: Int): SpannableString {
         val s = SpannableString(plain)
         for (k in 0 until count) {
             val o = k * 9; val a = words.get(o); val b = minOf(words.get(o + 1), plain.length); val has = words.get(o + 2)
@@ -163,17 +164,37 @@ object Bridge {
         override fun updateMeasureState(p: TextPaint) { p.typeface = face }
     }
 
+    /** 2 left, 3 right, 4 centre, 5 justified, 6 end: as wide as the text, within the limits, and aligned in that. */
+    private fun aligned(s: CharSequence, p: TextPaint, least: Int, most: Int, maxLines: Int, ellipsis: Boolean, align: Int): Layout {
+        val wanted = maxOf(ceil(Layout.getDesiredWidth(s, p)).toInt(), least)
+        val b = StaticLayout.Builder.obtain(s, 0, s.length, p, if (most >= 0) minOf(wanted, most) else wanted).setIncludePad(false).setUseLineSpacingFromFallbacks(true).setMaxLines(maxLines)
+        fun named(n: String) = Layout.Alignment.entries.firstOrNull { it.name == n } ?: Layout.Alignment.ALIGN_NORMAL
+        b.setAlignment(when (align) { 2 -> named("ALIGN_LEFT"); 3 -> named("ALIGN_RIGHT"); 4 -> Layout.Alignment.ALIGN_CENTER; 6 -> Layout.Alignment.ALIGN_OPPOSITE; else -> Layout.Alignment.ALIGN_NORMAL })
+        if (align == 5) b.setJustificationMode(Layout.JUSTIFICATION_MODE_INTER_WORD)
+        if (ellipsis) b.setEllipsize(TextUtils.TruncateAt.END)
+        return b.build()
+    }
     private fun staticLayout(s: CharSequence, p: TextPaint, w: Int, maxLines: Int, ellipsis: Boolean): Layout {
         val b = StaticLayout.Builder.obtain(s, 0, s.length, p, w).setIncludePad(false).setUseLineSpacingFromFallbacks(true).setMaxLines(maxLines)
         if (ellipsis) b.setEllipsize(TextUtils.TruncateAt.END)
         return b.build()
     }
     /** Swift asks for a paragraph; Android shapes and measures it. The result goes back through [text]. */
-    @JvmStatic fun measureText(plain: String, size: Float, weight: Int, italic: Boolean, width: Int, maxLines: Int, ellipsis: Boolean, mono: Boolean, spans: Int): Int {
+    @JvmStatic fun measureText(plain: String, size: Float, weight: Int, italic: Boolean, width: Int, maxLines: Int, ellipsis: Boolean, mono: Boolean, spans: Int, minWidth: Int, letterSpacing: Float, lineHeight: Float, look: Int): Int {
         val p = TextPaint(Paint.ANTI_ALIAS_FLAG)
         p.textSize = sp(size)
         p.typeface = Typeface.create(if (mono) Typeface.MONOSPACE else Typeface.DEFAULT, weight, italic)
-        val s = if (spans == 0) plain else styled(plain, spans)
+        // Letter spacing is a part of the font size; `look` has the rest of the paragraph's style, see paragraphLook in Swift.
+        if (letterSpacing != 0f) p.letterSpacing = if (look and 16 != 0) letterSpacing else sp(letterSpacing) / p.textSize
+        p.isUnderlineText = look and 32 != 0; p.isStrikeThruText = look and 64 != 0
+        val s = if (spans == 0 && lineHeight == 0f) plain else styled(plain, spans).also {
+            if (lineHeight == 0f) return@also
+            val h = if (p.textSize == size) lineHeight else lineHeight / size * p.textSize        // in proportion, as resolveLineHeightInPx
+            val end = if (plain.isEmpty() || plain.last() == '\n') plain.length + 1 else plain.length
+            it.setSpan(LineHeightStyleSpan(h, 0, end, look and 1 != 0, look and 2 != 0, floatArrayOf(0f, 0.5f, -1f, 1f)[look shr 2 and 3]), 0, plain.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
+        val align = look shr 8 and 7
+        if (align > 1) return keep(aligned(s, p, minWidth, width, maxLines, ellipsis, align), s, p, width, true)
         // As Compose's TextLayout: text that is one simple line gets a BoringLayout, whose line is a whole number of pixels wide.
         val boring = if (android.os.Build.VERSION.SDK_INT >= 33) BoringLayout.isBoring(s, p, TextDirectionHeuristics.FIRSTSTRONG_LTR, true, null) else BoringLayout.isBoring(s, p)
         val w = if (width >= 0) width else boring?.width ?: (ceil(Layout.getDesiredWidth(s, p)).toInt() + 1)
@@ -182,6 +203,10 @@ object Bridge {
             if (android.os.Build.VERSION.SDK_INT >= 33) BoringLayout(s, p, w, Layout.Alignment.ALIGN_NORMAL, 1f, 0f, boring, false, cut, w, true)
             else BoringLayout(s, p, w, Layout.Alignment.ALIGN_NORMAL, 1f, 0f, boring, false, cut, w)
         } else staticLayout(s, p, w, maxLines, ellipsis)
+        return keep(l, s, p, width, false)
+    }
+    /** Tells Swift about the lines and keeps the layout for drawing. */
+    private fun keep(l: Layout, s: CharSequence, p: TextPaint, width: Int, whole: Boolean): Int {
         val n = l.lineCount
         var max = 0f
         words.put(0, n); words.put(2, if (n > 0 && l.getEllipsisCount(n - 1) > 0) 1 else 0)
@@ -192,9 +217,9 @@ object Bridge {
             words.put(o + 5, l.getLineStart(i)); words.put(o + 6, l.getLineEnd(i))
         }
         // As wide as Compose makes it: text that had to wrap, or was cut, takes the width it was given.
-        if (width >= 0 && n > 0) {
+        if (whole) max = l.width.toFloat() else if (width >= 0 && n > 0) {
             val wrapped = (0 until n - 1).any { val e = l.getLineEnd(it); e > 0 && s[e - 1] != '\n' }
-            if (wrapped) max = w.toFloat() else if (l.getEllipsisCount(n - 1) > 0) max = minOf(w.toFloat(), ceil(Layout.getDesiredWidth(s, p)))
+            if (wrapped) max = l.width.toFloat() else if (l.getEllipsisCount(n - 1) > 0) max = minOf(l.width.toFloat(), ceil(Layout.getDesiredWidth(s, p)))
         }
         words.put(1, max.toRawBits())
         layouts.put(nextText, l)
