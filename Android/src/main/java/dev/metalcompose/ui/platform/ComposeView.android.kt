@@ -370,7 +370,7 @@ class ComposeView(context: Context) : ViewGroup(context) {
             17 -> i += 8 + c[i + 7]
             18 -> i += 3 + c[i + 2]
             19 -> i += 2
-            20 -> i += 8 + 2 * c[i + 3]
+            20 -> { if (c[i + 1] == 3) l.images.put(c[i + 4], AndroidImageBitmaps[c[i + 4]] ?: error("no image ${c[i + 4]}")); i += 8 + 2 * c[i + 3] }
             21 -> i += 8
             22 -> i += 11
             23 -> i += 11 + c[i + 10]
@@ -472,7 +472,19 @@ class ComposeView(context: Context) : ViewGroup(context) {
     }
 
     private fun gradient(i: Int): Shader = Haze.gradient(c, i)
+    private fun imageShader(l: Layer, i: Int): Shader {
+        fun tile(t: Int) = when (t) { 1 -> Shader.TileMode.REPEAT; 2 -> Shader.TileMode.MIRROR; 3 -> if (Build.VERSION.SDK_INT >= 31) Shader.TileMode.DECAL else Shader.TileMode.CLAMP; else -> Shader.TileMode.CLAMP }
+        val s = android.graphics.BitmapShader(l.images[c[i + 4]]!!, tile(c[i + 2]), tile(c[i + 5]))
+        s.setLocalMatrix(Matrix().apply { setScale(g(i + 8), g(i + 8)); postTranslate(g(i + 6), g(i + 7)) })
+        return s
+    }
 
+    /** Draws a list of drawing commands (no layers or views in it) into [b]. */
+    internal fun drawInto(b: Bitmap, commands: IntArray) {
+        val outer = c; val l = Layer(-1); l.commands = commands; collect(l)
+        play(Canvas(b), l)
+        blend = null; paint.blendMode = null; c = outer
+    }
     private fun record(l0: Layer) {
         val cv = l0.node.beginRecording(); c = l0.commands
         l0.cut?.let { cv.clipPath(it) }
@@ -561,7 +573,7 @@ class ComposeView(context: Context) : ViewGroup(context) {
                 cv.translate(x, y); cv.drawPath(path, paint); cv.translate(-x, -y); paint.shader = null
             }
             18 -> { val diff = c[i + 1] != 0; i = readPath(i + 2); cv.save(); if (diff) cv.clipOutPath(path) else cv.clipPath(path) }
-            20 -> { paint.shader = gradient(i); i += 8 + 2 * c[i + 3] }
+            20 -> { paint.shader = if (c[i + 1] == 3) imageShader(l0, i) else gradient(i); i += 8 + 2 * c[i + 3] }
             21 -> { cv.save(); cv.translate(g(i + 6), g(i + 7)); ripples.draw(cv, c[i + 1], c[i + 2], c[i + 3], c[i + 4], c[i + 5]); cv.restore(); i += 8 }
             22 -> {
                 paint.color = c[i + 1]; val s = g(i + 2)

@@ -195,6 +195,8 @@ object Bridge {
     @JvmStatic fun imageFromBytes(rgba: ByteBuffer, w: Int, h: Int, f16: Boolean, hasAlpha: Boolean, p3: Boolean) = AndroidImageBitmaps.fromBytes(rgba, w, h, f16, hasAlpha, p3)
     @JvmStatic fun readImage(id: Int, x: Int, y: Int, w: Int, h: Int) = AndroidImageBitmaps.readPixels(id, x, y, w, h)
     @JvmStatic fun freeImage(id: Int) = AndroidImageBitmaps.free(id)
+    /** Swift's Canvas(image): commands of the frame list, drawn into the bitmap. */
+    @JvmStatic fun drawImage(id: Int, commands: IntArray) { host?.drawInto(AndroidImageBitmaps[id] ?: return, commands) }
     @JvmStatic fun decodeImage(request: Int, bytes: ByteArray?, uri: String?, width: Int, height: Int, fit: Int) = AndroidImageBitmaps.decode(context(), request, bytes, uri, width, height, fit)
     @JvmStatic fun resource(name: String) = AndroidImageBitmaps.resource(context(), name)
     @JvmStatic external fun imageDecoded(request: Int, id: Int, w: Int, h: Int, look: Int)
