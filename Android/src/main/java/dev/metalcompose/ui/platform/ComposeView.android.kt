@@ -23,6 +23,7 @@ import dev.metalcompose.foundation.text.selection.AndroidTextFieldOverlays
 import dev.metalcompose.ui.graphics.AndroidImageBitmaps
 
 import android.content.Context
+import dev.metalcompose.haze.Haze
 import android.os.Build
 import android.graphics.*
 import android.text.BoringLayout
@@ -52,6 +53,8 @@ import kotlin.math.ceil
 class ComposeView(context: Context) : ViewGroup(context) {
     private class Layer(id: Int) {
         var parent: Layer? = null; var raised = false; var queued = false; var cut: Path? = null; var partClip = false
+        /** The last frame in which something in it changed. */
+        var changed = 0; var hazes: ArrayList<Haze>? = null
         val node = RenderNode("l$id"); val outline = Outline().apply { alpha = 1f }     // starts at 0, which casts no shadow
         /** Kept because Android discards a RenderNode's drawing once it leaves the tree; a reused row must be recorded again. */
         var commands = IntArray(0); val texts = SparseArray<Layout>(); val images = SparseArray<Bitmap>(); val children = ArrayList<Layer>()
@@ -253,7 +256,7 @@ class ComposeView(context: Context) : ViewGroup(context) {
             var n = Bridge.frame(buffer, t0)
             if (n < 0) { buffer = ByteBuffer.allocateDirect(-n * 8).order(ByteOrder.nativeOrder()); w = buffer.asIntBuffer(); n = Bridge.copy(buffer) }
             val t1 = System.nanoTime()
-            anyRecorded = false
+            anyRecorded = false; stamp++
             if (n > 0) replay(n)
             if (anyRecorded) for (r in roots) restore(layer(r))
             val t2 = System.nanoTime()
@@ -263,7 +266,8 @@ class ComposeView(context: Context) : ViewGroup(context) {
             if (wanted && !holding) { postInvalidateOnAnimation() }
         }
         if (returned) { returned = false; for (r in roots) restore(layer(r)) }
-        for (i in 0 until holders.size()) { val h = holders.valueAt(i); if (h.isLayoutRequested && h.width > 0) h.placeAt(h.left, h.top, h.width, h.height); h.recordIfNeeded() }
+        for (i in 0 until holders.size()) { val h = holders.valueAt(i); if (h.isLayoutRequested && h.width > 0) h.placeAt(h.left, h.top, h.width, h.height); if (h.dirty) changed(viewLayers[h.viewId]); h.recordIfNeeded() }
+        recordHazes()
         for ((i, r) in roots.withIndex()) {
             canvas.drawRenderNode(layer(r).node)
             if (i == 0) drawChild(canvas, natives, drawingTime)      // popups and dialogs are above native views
@@ -285,15 +289,62 @@ class ComposeView(context: Context) : ViewGroup(context) {
         if (!l.node.hasDisplayList()) { record(l); restored++ }
         for (i in l.children.indices) restore(l.children[i])
     }
+    // Blurs (Haze). A layer drawn a second time doesn't tell Android when something inside it changes, so that is tracked here.
+    private val hazes = SparseArray<Haze>(); private val hazeOwners = SparseArray<Layer>(); private val viewLayers = SparseArray<Layer>()
+    private var stamp = 0
+    private fun changed(l: Layer?) { var p = l; while (p != null && p.changed != stamp) { p.changed = stamp; p = p.parent } }
+    private fun recordHazes() {
+        if (hazes.size() == 0 || Build.VERSION.SDK_INT < 31) return
+        for (i in 0 until hazes.size()) { val z = hazes.valueAt(i); if (z.dirty) findLoops(z, hazeOwners[z.id]) }
+        // One blur can lie in what another one blurs: go on until nothing more follows.
+        var left = List(hazes.size()) { hazes.valueAt(it) }
+        while (true) {
+            val now = left.filter { z -> z.dirty || !z.node.hasDisplayList() || (0 until z.sources).any { layers[z.source(it)]?.changed == stamp } }
+            if (now.isEmpty()) return
+            for (z in now) { recordHaze(z); changed(hazeOwners[z.id]) }
+            left = left - now.toSet()
+        }
+    }
+    private fun findLoops(z: Haze, owner: Layer?) {
+        z.left.clear()
+        for (i in 0 until z.sources) {
+            val seen = HashSet<Layer>()
+            fun holds(l: Layer): Boolean = l === owner || seen.add(l) && (l.children.any(::holds) || l.hazes?.any { h -> h !== z && (0 until h.sources).any { k -> h.source(k) !in h.left && layers[h.source(k)]?.let(::holds) == true } } == true)
+            if (!z.own && layers[z.source(i)]?.let(::holds) == true) z.left += z.source(i)
+        }
+    }
+    @android.annotation.TargetApi(31)
+    private fun recordHaze(z: Haze) {
+        z.dirty = false
+        z.node.setPosition(0, 0, z.width, z.height); z.setEffect(context)
+        val cv = z.node.beginRecording()
+        cv.scale(z.width / (z.r - z.l), z.height / (z.b - z.t)); cv.translate(-z.l, -z.t)
+        if (android.graphics.Color.alpha(z.background) > 0) cv.drawColor(z.background)
+        for (i in 0 until z.sources) {
+            val s = layers[z.source(i)]?.node ?: continue
+            if (z.source(i) in z.left) continue
+            cv.save(); cv.translate(z.sourceX(i) - s.left, z.sourceY(i) - s.top); cv.drawRenderNode(s); cv.restore()
+        }
+        z.node.endRecording()
+    }
     private var c = IntArray(0)
     private fun g(i: Int) = Float.fromBits(c[i])
     private fun collect(l: Layer) {
         l.texts.clear(); l.images.clear(); l.children.clear(); c = l.commands
+        val before = l.hazes; l.hazes = null
         var i = 0
         while (i < c.size) when (c[i]) {
             10 -> i += 9
             11 -> { val k = layer(c[i + 1]); k.parent = l; l.children += k; i += 2 }
-            12 -> i += 4
+            12 -> { viewLayers.put(c[i + 1], l); i += 4 }
+            26 -> {
+                val z = hazes[c[i + 2]] ?: Haze(c[i + 2]).also { hazes.put(it.id, it) }
+                val words = c.copyOfRange(i + 2, i + 2 + c[i + 1])
+                if (!words.contentEquals(z.words)) { z.words = words; z.dirty = true }
+                if (z.own) for (k in 0 until z.sources) { val s = layer(z.source(k)); s.parent = l; l.children += s }
+                hazeOwners.put(z.id, l); (l.hazes ?: ArrayList<Haze>().also { l.hazes = it }) += z
+                i += 2 + c[i + 1]
+            }
             13 -> { l.texts.put(c[i + 1], Bridge.layouts[c[i + 1]] ?: error("no text ${c[i + 1]}")); i += 5 }
             14 -> i += 12
             15 -> i += 1
@@ -308,13 +359,16 @@ class ComposeView(context: Context) : ViewGroup(context) {
             25 -> i += 2
             else -> error("command ${c[i]}")
         }
+        before?.let { drop(l, it) }
     }
+
+    private fun drop(l: Layer, was: List<Haze>) { for (z in was) if (hazeOwners[z.id] === l && l.hazes?.contains(z) != true) { z.node.discardDisplayList(); hazes.remove(z.id); hazeOwners.remove(z.id) } }
 
     private fun replay(count: Int) {
         var i = 0
         while (i < count) when (val op = w.get(i)) {
             1 -> {
-                val l = layer(w.get(i + 1)); val n = l.node
+                val l = layer(w.get(i + 1)); val n = l.node; changed(l)
                 val x = f(i + 2).toInt(); val y = f(i + 3).toInt(); val ww = f(i + 4).toInt(); val hh = f(i + 5).toInt()
                 n.setPosition(x, y, x + ww, y + hh)
                 n.translationX = f(i + 6); n.translationY = f(i + 7); n.scaleX = f(i + 8); n.scaleY = f(i + 9); n.rotationZ = f(i + 10)
@@ -348,14 +402,15 @@ class ComposeView(context: Context) : ViewGroup(context) {
                 if (l.raised != n.elevation > 0) l.parent?.let { if (!it.queued) { it.queued = true; toRecord += it } }
                 i += 22
             }
-            2 -> { val n = w.get(i + 2); val l = layer(w.get(i + 1)); val from = i + 3; l.commands = IntArray(n) { w.get(from + it) }; collect(l); if (!l.queued) { l.queued = true; toRecord += l }; anyRecorded = true; i += 3 + n }
+            2 -> { val n = w.get(i + 2); val l = layer(w.get(i + 1)); val from = i + 3; l.commands = IntArray(n) { w.get(from + it) }; collect(l); changed(l); if (!l.queued) { l.queued = true; toRecord += l }; anyRecorded = true; i += 3 + n }
             3 -> {
                 holders[w.get(i + 1)]?.let { h ->
                     h.placeAt(f(i + 2).toInt(), f(i + 3).toInt(), f(i + 4).toInt(), f(i + 5).toInt())
                 }
                 i += 6
             }
-            4 -> { layers[w.get(i + 1)]?.node?.discardDisplayList(); layers.remove(w.get(i + 1)); i += 2 }
+            9 -> { val n = w.get(i + 2); val from = i + 3; if (Build.VERSION.SDK_INT >= 31) layer(w.get(i + 1)).node.setRenderEffect(Haze.layerEffect(IntArray(n) { w.get(from + it) })); i += 3 + n }
+            4 -> { layers[w.get(i + 1)]?.let { l -> l.hazes?.let { h -> l.hazes = null; drop(l, h) }; l.node.discardDisplayList() }; layers.remove(w.get(i + 1)); i += 2 }
             5 -> { Bridge.layouts.remove(w.get(i + 1)); Bridge.tops.delete(w.get(i + 1)); i += 2 }
             7 -> { Bridge.pictures.remove(w.get(i + 1)); i += 2 }
             8 -> { val n = w.get(i + 1); c = IntArray(n + 1) { w.get(i + 1 + it) }; readPath(0); free = Path(path); i += 2 + n }
@@ -396,16 +451,7 @@ class ComposeView(context: Context) : ViewGroup(context) {
         return end
     }
 
-    private fun gradient(i: Int): Shader {
-        val n = c[i + 3]; val colors = IntArray(n) { c[i + 8 + it] }; val stops = FloatArray(n) { g(i + 8 + n + it) }
-        val tile = when (c[i + 2]) { 1 -> Shader.TileMode.REPEAT; 2 -> Shader.TileMode.MIRROR; 3 -> if (Build.VERSION.SDK_INT >= 31) Shader.TileMode.DECAL else Shader.TileMode.CLAMP; else -> Shader.TileMode.CLAMP }
-        val x = g(i + 4); val y = g(i + 5)
-        return when (c[i + 1]) {
-            0 -> LinearGradient(x, y, g(i + 6), g(i + 7), colors, stops, tile)
-            1 -> RadialGradient(x, y, maxOf(g(i + 6), 0.01f), colors, stops, tile)
-            else -> SweepGradient(x, y, colors, stops)
-        }
-    }
+    private fun gradient(i: Int): Shader = Haze.gradient(c, i)
 
     private fun record(l0: Layer) {
         val cv = l0.node.beginRecording(); c = l0.commands
@@ -464,6 +510,14 @@ class ComposeView(context: Context) : ViewGroup(context) {
             }
             12 -> {
                 cv.save(); cv.translate(g(i + 2), g(i + 3)); holders[c[i + 1]]?.let { it.recordIfNeeded(); cv.drawRenderNode(it.node) }; cv.restore(); i += 4
+            }
+            26 -> {
+                hazes[c[i + 2]]?.let { z ->
+                    cv.save(); cv.translate(z.x, z.y)
+                    if (z.bounded) cv.clipRect(0f, 0f, z.w, z.h)
+                    cv.translate(z.l, z.t); cv.scale((z.r - z.l) / z.width, (z.b - z.t) / z.height); cv.drawRenderNode(z.node); cv.restore()
+                }
+                i += 2 + c[i + 1]
             }
             13 -> {
                 val l = l0.texts[c[i + 1]]
