@@ -169,7 +169,7 @@ object Bridge {
 
     /** 2 left, 3 right, 4 centre, 5 justified, 6 end: as wide as the text, within the limits, and aligned in that. */
     private fun aligned(s: CharSequence, p: TextPaint, least: Int, most: Int, maxLines: Int, ellipsis: Boolean, align: Int): Layout {
-        val wanted = maxOf(ceil(Layout.getDesiredWidth(s, p)).toInt(), least)
+        val wanted = maxOf(ceil(Layout.getDesiredWidth(s, p)).toInt() + spaced(s, p), least)
         val b = StaticLayout.Builder.obtain(s, 0, s.length, p, if (most >= 0) minOf(wanted, most) else wanted).setIncludePad(false).setUseLineSpacingFromFallbacks(true).setMaxLines(maxLines)
         fun named(n: String) = Layout.Alignment.entries.firstOrNull { it.name == n } ?: Layout.Alignment.ALIGN_NORMAL
         b.setAlignment(when (align) { 2 -> named("ALIGN_LEFT"); 3 -> named("ALIGN_RIGHT"); 4 -> Layout.Alignment.ALIGN_CENTER; 6 -> Layout.Alignment.ALIGN_OPPOSITE; else -> Layout.Alignment.ALIGN_NORMAL })
@@ -177,6 +177,8 @@ object Bridge {
         if (ellipsis) b.setEllipsize(TextUtils.TruncateAt.END)
         return b.build()
     }
+    /** Compose gives letter-spaced text half a pixel more, which ends up as a whole one (LayoutIntrinsics' shouldIncreaseMaxIntrinsic). */
+    private fun spaced(s: CharSequence, p: TextPaint) = if (p.letterSpacing != 0f && s.isNotEmpty()) 1 else 0
     private fun staticLayout(s: CharSequence, p: TextPaint, w: Int, maxLines: Int, ellipsis: Boolean): Layout {
         val b = StaticLayout.Builder.obtain(s, 0, s.length, p, w).setIncludePad(false).setUseLineSpacingFromFallbacks(true).setMaxLines(maxLines)
         if (ellipsis) b.setEllipsize(TextUtils.TruncateAt.END)
@@ -229,6 +231,7 @@ object Bridge {
             val wrapped = (0 until n - 1).any { val e = l.getLineEnd(it); e > 0 && s[e - 1] != '\n' }
             if (wrapped) max = l.width.toFloat() else if (l.getEllipsisCount(n - 1) > 0) max = minOf(l.width.toFloat(), ceil(Layout.getDesiredWidth(s, p)))
         }
+        if (!whole && spaced(s, p) > 0 && max > 0f) { max = ceil(max) + 1; if (width >= 0) max = minOf(max, width.toFloat()) }
         words.put(1, max.toRawBits())
         layouts.put(nextText, l)
         return nextText++

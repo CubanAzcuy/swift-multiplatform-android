@@ -51,7 +51,7 @@ internal class LineHeightStyleSpan(
         ascent = descent - ceiled
         firstAscent = if (trimFirstLineTop) fm.ascent else ascent
         lastDescent = if (trimLastLineBottom) fm.descent else descent
-        topPadding = maxOf(0, firstAscent - fm.ascent); bottomPadding = maxOf(0, fm.descent - lastDescent)
+        topPadding = maxOf(0, firstAscent - fm.ascent); bottomPadding = if (fm.descent > lastDescent) maxOf(topPadding, fm.descent - lastDescent) else 0        // the larger one, as getLineHeightPaddings
     }
 }
 

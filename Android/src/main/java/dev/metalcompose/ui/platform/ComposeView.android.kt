@@ -49,7 +49,7 @@ import kotlin.math.ceil
 /** Android's side of Compose's AndroidComposeView: hosts, replays the list, forwards touch. No UI logic. */
 class ComposeView(context: Context) : ViewGroup(context) {
     private class Layer(id: Int) {
-        var parent: Layer? = null; var raised = false; var queued = false
+        var parent: Layer? = null; var raised = false; var queued = false; var cut: Path? = null
         val node = RenderNode("l$id"); val outline = Outline().apply { alpha = 1f }     // starts at 0, which casts no shadow
         /** Kept because Android discards a RenderNode's drawing once it leaves the tree; a reused row must be recorded again. */
         var commands = IntArray(0); val texts = SparseArray<Layout>(); val children = ArrayList<Layer>()
@@ -280,11 +280,24 @@ class ComposeView(context: Context) : ViewGroup(context) {
                     val o = Math.round(30 * resources.displayMetrics.density); val ox = if (clip == -2f) o else 0; val oy = o - ox
                     side.set(-ox, -oy, ww + ox, hh + oy); n.setClipRect(side)
                 }
-                if (clip > 0) { l.outline.setRoundRect(0, 0, ww, hh, clip); n.setOutline(l.outline) }
-                n.clipToOutline = clip > 0
+                val r = f(i + 16); val even = r >= 0 && r == f(i + 17) && r == f(i + 18) && r == f(i + 19)
+                var own: Path? = null
+                if (clip > 0 || n.elevation > 0) {        // a shadow falls from the outline, clipped or not
+                    if (even) l.outline.setRoundRect(0, 0, ww, hh, r) else {
+                        own = corners(ww.toFloat(), hh.toFloat(), i + 16)
+                        if (Build.VERSION.SDK_INT >= 30) l.outline.setPath(own) else l.outline.setConvexPath(own)
+                    }
+                    l.outline.alpha = 1f; n.setOutline(l.outline)
+                    n.ambientShadowColor = w.get(i + 20); n.spotShadowColor = w.get(i + 21)
+                } else n.setOutline(null)
+                n.clipToOutline = clip > 0 && even
+                // Android can't clip to such an outline, so the drawing is clipped, as Compose does.
+                val cut = if (clip > 0) own else null
+                if ((cut != null || l.cut != null) && l.commands.isNotEmpty() && !l.queued) { l.queued = true; toRecord += l }
+                l.cut = cut
                 // A shadow is only drawn where the parent asked for it, so gaining or losing one records the parent again.
                 if (l.raised != n.elevation > 0) l.parent?.let { if (!it.queued) { it.queued = true; toRecord += it } }
-                i += 16
+                i += 22
             }
             2 -> { val n = w.get(i + 2); val l = layer(w.get(i + 1)); val from = i + 3; l.commands = IntArray(n) { w.get(from + it) }; collect(l); if (!l.queued) { l.queued = true; toRecord += l }; anyRecorded = true; i += 3 + n }
             3 -> {
@@ -308,6 +321,13 @@ class ComposeView(context: Context) : ViewGroup(context) {
     }
     private val toRecord = ArrayList<Layer>()
     private val side = Rect()
+    /** A rectangle with four radii from the list; a negative one cuts the corner off. */
+    private fun corners(ww: Float, hh: Float, at: Int): Path {
+        val a = f(at); val b = f(at + 1); val d = f(at + 2); val e = f(at + 3); val p = Path()
+        if (minOf(a, b, d, e) >= 0) { p.addRoundRect(0f, 0f, ww, hh, floatArrayOf(a, a, b, b, d, d, e, e), Path.Direction.CW); return p }
+        p.moveTo(0f, -a); p.lineTo(-a, 0f); p.lineTo(ww + b, 0f); p.lineTo(ww, -b); p.lineTo(ww, hh + d); p.lineTo(ww + d, hh); p.lineTo(-e, hh); p.lineTo(0f, hh + e); p.close()
+        return p
+    }
 
     private fun readPath(at: Int): Int {
         path.rewind()
@@ -335,6 +355,7 @@ class ComposeView(context: Context) : ViewGroup(context) {
 
     private fun record(l0: Layer) {
         val cv = l0.node.beginRecording(); c = l0.commands
+        l0.cut?.let { cv.clipPath(it) }
         var i = 0
         while (i < c.size) when (val op = c[i]) {
             10 -> {
@@ -370,7 +391,7 @@ class ComposeView(context: Context) : ViewGroup(context) {
             17 -> {
                 paint.color = c[i + 1]; val s = g(i + 2)
                 paint.style = if (s >= 0) Paint.Style.STROKE else Paint.Style.FILL; if (s >= 0) paint.strokeWidth = s
-                paint.strokeCap = if (c[i + 4] != 0) Paint.Cap.ROUND else Paint.Cap.BUTT
+                paint.strokeCap = when (c[i + 4]) { 1 -> Paint.Cap.ROUND; 2 -> Paint.Cap.SQUARE; else -> Paint.Cap.BUTT }
                 val even = c[i + 3] != 0; i = readPath(i + 5)
                 path.fillType = if (even) Path.FillType.EVEN_ODD else Path.FillType.WINDING
                 cv.drawPath(path, paint)
