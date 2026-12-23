@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 // Modified for MetalCompose: what the parser finds goes to Swift as lines, and Swift's ImageVector.Builder takes it from there.
-// Not here yet: gradients as fill or stroke, and tint modes other than src_in.
+// Not here yet: tint modes other than src_in.
 
 package dev.metalcompose.ui.graphics.vector.compat
 
@@ -39,6 +39,40 @@ private fun XmlPullParser.seekToStartTag(): XmlPullParser {
     return this
 }
 
+/** The attributes of `<gradient>` and `<item>`; Android wants them in the order of their numbers. */
+private val GRADIENT = intArrayOf(android.R.attr.type, android.R.attr.startColor, android.R.attr.endColor, android.R.attr.centerColor, android.R.attr.startX,
+    android.R.attr.startY, android.R.attr.endX, android.R.attr.endY, android.R.attr.centerX, android.R.attr.centerY, android.R.attr.gradientRadius, android.R.attr.tileMode).apply { sort() }
+private val ITEM = intArrayOf(android.R.attr.color, android.R.attr.offset).apply { sort() }
+
+/** androidx.core's GradientColorInflaterCompat: a `<gradient>` as Swift's line, or null when the resource is something else. */
+private fun gradient(res: Resources, theme: Resources.Theme, id: Int): String? {
+    val parser = res.getXml(id)
+    if (parser.seekToStartTag().name != "gradient") return null
+    val attrs = Xml.asAttributeSet(parser)
+    val a = theme.obtainStyledAttributes(attrs, GRADIENT, 0, 0)
+    fun at(attr: Int) = GRADIENT.indexOf(attr)
+    fun f(attr: Int) = a.getFloat(at(attr), 0f)
+    val type = a.getInt(at(android.R.attr.type), 0); val tile = a.getInt(at(android.R.attr.tileMode), 0)
+    val start = a.getColor(at(android.R.attr.startColor), 0); val end = a.getColor(at(android.R.attr.endColor), 0)
+    val centre = if (a.hasValue(at(android.R.attr.centerColor))) a.getColor(at(android.R.attr.centerColor), 0) else null
+    val points = if (type == 0) listOf(f(android.R.attr.startX), f(android.R.attr.startY), f(android.R.attr.endX), f(android.R.attr.endY))
+        else listOf(f(android.R.attr.centerX), f(android.R.attr.centerY), if (type == 1) f(android.R.attr.gradientRadius) else 0f, 0f)
+    a.recycle()
+    val stops = ArrayList<Any>()
+    var kind = parser.next()
+    while (kind != XmlPullParser.END_DOCUMENT) {
+        if (kind == XmlPullParser.START_TAG && parser.name == "item") {
+            val i = theme.obtainStyledAttributes(attrs, ITEM, 0, 0)
+            stops += i.getFloat(ITEM.indexOf(android.R.attr.offset), 0f); stops += i.getColor(ITEM.indexOf(android.R.attr.color), 0)
+            i.recycle()
+        }
+        kind = parser.next()
+    }
+    if (stops.isEmpty()) stops.addAll(if (centre == null) listOf(0f, start, 1f, end) else listOf(0f, start, 0.5f, centre, 1f, end))
+    if (stops.size == 2) stops.addAll(listOf(1f, stops[1]))
+    return (listOf("g", type, tile) + points + stops).joinToString(" ")
+}
+
 /** One line for the vector, then one for each group, its end, and each path; the fields are split by tabs. */
 internal fun vectorLines(res: Resources, theme: Resources.Theme, id: Int): String {
     val parser = res.getXml(id)
@@ -47,12 +81,13 @@ internal fun vectorLines(res: Resources, theme: Resources.Theme, id: Int): Strin
     val out = ArrayList<String>()
     fun line(vararg v: Any?) { out += v.joinToString("\t") { (it ?: "").toString().replace('\t', ' ').replace('\n', ' ') } }
     fun <T> read(set: IntArray, block: (TypedArray) -> T): T { val a = theme.obtainStyledAttributes(attrs, set, 0, 0); try { return block(a) } finally { a.recycle() } }
-    /** Nothing for a colour that isn't there, is see-through, or is a gradient. */
-    fun color(a: TypedArray, at: Int): Int? {
+    /** A colour's number, or a gradient's line; nothing for one that isn't there or is see-through. */
+    fun color(a: TypedArray, at: Int): Any? {
         val v = TypedValue()
         if (!a.getValue(at, v) || v.type == TypedValue.TYPE_ATTRIBUTE) return null
-        val c = if (v.type in TypedValue.TYPE_FIRST_COLOR_INT..TypedValue.TYPE_LAST_COLOR_INT) v.data
-            else runCatching { a.getColorStateList(at) }.onFailure { android.util.Log.w("Compose", "A gradient in a vector drawable isn't drawn yet") }.getOrNull()?.defaultColor
+        if (v.type !in TypedValue.TYPE_FIRST_COLOR_INT..TypedValue.TYPE_LAST_COLOR_INT && v.resourceId != 0)
+            runCatching { gradient(res, theme, v.resourceId) }.onFailure { android.util.Log.w("Compose", "A gradient in a vector drawable can't be read", it) }.getOrNull()?.let { return it }
+        val c = if (v.type in TypedValue.TYPE_FIRST_COLOR_INT..TypedValue.TYPE_LAST_COLOR_INT) v.data else runCatching { a.getColorStateList(at) }.getOrNull()?.defaultColor
         return c?.takeIf { it ushr 24 != 0 }
     }
     read(AndroidVectorResources.STYLEABLE_VECTOR_DRAWABLE_TYPE_ARRAY) { a ->
@@ -61,7 +96,7 @@ internal fun vectorLines(res: Resources, theme: Resources.Theme, id: Int): Strin
         if (h <= 0) throw XmlPullParserException(a.positionDescription + "<VectorGraphic> tag requires viewportHeight > 0")
         val d = res.displayMetrics.density
         line("vector", a.getDimension(AndroidVectorResources.STYLEABLE_VECTOR_DRAWABLE_WIDTH, 0f) / d, a.getDimension(AndroidVectorResources.STYLEABLE_VECTOR_DRAWABLE_HEIGHT, 0f) / d, w, h,
-            color(a, AndroidVectorResources.STYLEABLE_VECTOR_DRAWABLE_TINT), a.getBoolean(AndroidVectorResources.STYLEABLE_VECTOR_DRAWABLE_AUTO_MIRRORED, false))
+            color(a, AndroidVectorResources.STYLEABLE_VECTOR_DRAWABLE_TINT) as? Int, a.getBoolean(AndroidVectorResources.STYLEABLE_VECTOR_DRAWABLE_AUTO_MIRRORED, false))
     }
     // <clip-path> is parsed out as an additional VectorGroup.
     // This allows us to replicate the behavior of VectorDrawable where <clip-path> only affects
