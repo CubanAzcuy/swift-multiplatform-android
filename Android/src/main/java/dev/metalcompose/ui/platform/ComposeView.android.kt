@@ -204,7 +204,19 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
     /** Compose's InputModeManager follows this. */
     private val touchMode = android.view.ViewTreeObserver.OnTouchModeChangeListener { sendWindow() }
     private fun sendWindow(w: Int = width, h: Int = height) { if (started && w > 0 && h > 0) mine { writeWindow(w, h); Bridge.update() } }
-    override fun onConfigurationChanged(c: android.content.res.Configuration) { super.onConfigurationChanged(c); sendWindow() }
+    override fun onConfigurationChanged(c: android.content.res.Configuration) {
+        super.onConfigurationChanged(c); sendWindow()
+        // enableEdgeToEdge's own listener puts the phone's theme back on a turn; what the app chose comes after it.
+        if (darkBarIcons != null) post { applyBarIcons() }
+    }
+    /** What the app chose with setDarkSystemBarIcons; null while it follows the phone. */
+    private var darkBarIcons: Boolean? = null
+    private fun applyBarIcons() {        // dark icons in the system bars, for a light app
+        val dark = darkBarIcons ?: return
+        val w = (context as? android.app.Activity)?.window ?: return
+        if (Build.VERSION.SDK_INT >= 30) w.insetsController?.setSystemBarsAppearance(if (dark) LIGHT_BARS else 0, LIGHT_BARS)
+        else @Suppress("DEPRECATION") { val f = SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR; val v = w.decorView; v.systemUiVisibility = if (dark) v.systemUiVisibility or f else v.systemUiVisibility and f.inv() }
+    }
     override fun onWindowFocusChanged(has: Boolean) {
         super.onWindowFocusChanged(has)
         if (has && lifecycle < 3) lifecycle = 3        // a view added to a running activity has seen none of its calls
@@ -686,10 +698,7 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
             in 10..16 -> autofillManager.call(what, a, b, c, d)
             // Sent after a frame, when the field's input connection is there.
             17 -> if (Build.VERSION.SDK_INT >= 34) postOnAnimation { imm.startStylusHandwriting(this) }
-            9 -> (context as? android.app.Activity)?.window?.let {        // dark icons in the system bars, for a light app
-                if (Build.VERSION.SDK_INT >= 30) it.insetsController?.setSystemBarsAppearance(if (a != 0) LIGHT_BARS else 0, LIGHT_BARS)
-                else @Suppress("DEPRECATION") { val f = SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR; val v = it.decorView; v.systemUiVisibility = if (a != 0) v.systemUiVisibility or f else v.systemUiVisibility and f.inv() }
-            }
+            9 -> { darkBarIcons = a != 0; applyBarIcons() }
         }
     }
     private val keysDown = HashSet<Int>()
