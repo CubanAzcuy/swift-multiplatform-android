@@ -13,4 +13,6 @@ dependencies {
     // Folds and hinges: there is no public API for them in the framework.
     implementation("androidx.window:window:1.5.1")
     implementation("androidx.window:window-java:1.5.1")
+    // Its Consumer is on the listener; window pulls core in anyway, only not for compiling.
+    implementation("androidx.core:core:1.8.0")
 }
