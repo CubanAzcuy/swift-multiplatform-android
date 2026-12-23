@@ -4,6 +4,7 @@ package dev.metalcompose
 
 import dev.metalcompose.ui.text.android.style.LineHeightStyleSpan
 import dev.metalcompose.foundation.text.selection.AndroidTextFieldOverlays
+import dev.metalcompose.ui.graphics.AndroidImageBitmaps
 
 import android.content.Context
 import android.os.Build
@@ -36,7 +37,8 @@ object Bridge {
     init { System.loadLibrary("ComposeApp") }
     /** Loads it now, for an app that has its own calls into Swift. */
     fun load() {}
-    var host: ComposeView? = null
+    @Volatile var host: ComposeView? = null
+        set(v) { field = v; if (v != null) app = v.context.applicationContext }
     val text: ByteBuffer = ByteBuffer.allocateDirect(64 * 1024).order(ByteOrder.nativeOrder())
     internal val words = text.asIntBuffer()
     val pictures = SparseArray<android.graphics.Bitmap>()
@@ -131,6 +133,17 @@ object Bridge {
             }
         }
     }
+
+    // Swift's ImageBitmap; these come from any thread.
+    private var app: Context? = null
+    private fun context() = host?.context ?: app!!
+    @JvmStatic fun createImage(w: Int, h: Int, config: Int, hasAlpha: Boolean, pixels: IntArray?) = AndroidImageBitmaps.create(w, h, config, hasAlpha, pixels)
+    @JvmStatic fun imageFromBytes(rgba: ByteBuffer, w: Int, h: Int, f16: Boolean, hasAlpha: Boolean, p3: Boolean) = AndroidImageBitmaps.fromBytes(rgba, w, h, f16, hasAlpha, p3)
+    @JvmStatic fun readImage(id: Int, x: Int, y: Int, w: Int, h: Int) = AndroidImageBitmaps.readPixels(id, x, y, w, h)
+    @JvmStatic fun freeImage(id: Int) = AndroidImageBitmaps.free(id)
+    @JvmStatic fun decodeImage(request: Int, bytes: ByteArray?, uri: String?, most: Int) = AndroidImageBitmaps.decode(context(), request, bytes, uri, most)
+    @JvmStatic fun resource(name: String) = AndroidImageBitmaps.resource(context(), name)
+    @JvmStatic external fun imageDecoded(request: Int, id: Int, w: Int, h: Int, look: Int)
 
     @JvmStatic fun requestFrame() { host?.swiftWantsFrame() }
     @JvmStatic fun watchFrames(on: Boolean) { host?.watchFrames(on) }

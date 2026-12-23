@@ -20,6 +20,7 @@ package dev.metalcompose
 
 import kotlin.math.roundToInt
 import dev.metalcompose.foundation.text.selection.AndroidTextFieldOverlays
+import dev.metalcompose.ui.graphics.AndroidImageBitmaps
 
 import android.content.Context
 import android.os.Build
@@ -53,7 +54,7 @@ class ComposeView(context: Context) : ViewGroup(context) {
         var parent: Layer? = null; var raised = false; var queued = false; var cut: Path? = null
         val node = RenderNode("l$id"); val outline = Outline().apply { alpha = 1f }     // starts at 0, which casts no shadow
         /** Kept because Android discards a RenderNode's drawing once it leaves the tree; a reused row must be recorded again. */
-        var commands = IntArray(0); val texts = SparseArray<Layout>(); val children = ArrayList<Layer>()
+        var commands = IntArray(0); val texts = SparseArray<Layout>(); val images = SparseArray<Bitmap>(); val children = ArrayList<Layer>()
     }
     private var buffer = ByteBuffer.allocateDirect(256 * 1024).order(ByteOrder.nativeOrder())
     private var w = buffer.asIntBuffer()
@@ -117,6 +118,7 @@ class ComposeView(context: Context) : ViewGroup(context) {
         if (m.isEnabled && !m.isTouchExplorationEnabled) f = f or 16
         if (!android.animation.ValueAnimator.areAnimatorsEnabled()) f = f or 32
         if (Build.VERSION.SDK_INT >= 31 && c.fontWeightAdjustment in 1..1000) f = f or 64
+        if (android.provider.Settings.System.getInt(context.contentResolver, android.provider.Settings.System.TEXT_SHOW_PASSWORD, 1) != 0) f = f or 256
         val dialog = resources.getIdentifier("config_prefDialogWidth", "dimen", "android")
         Bridge.writeWindow(w, h, resources.displayMetrics.density, c.fontScale, f, if (dialog != 0) resources.getDimensionPixelSize(dialog) else Math.round(320 * resources.displayMetrics.density))
     }
@@ -248,7 +250,7 @@ class ComposeView(context: Context) : ViewGroup(context) {
     private var c = IntArray(0)
     private fun g(i: Int) = Float.fromBits(c[i])
     private fun collect(l: Layer) {
-        l.texts.clear(); l.children.clear(); c = l.commands
+        l.texts.clear(); l.images.clear(); l.children.clear(); c = l.commands
         var i = 0
         while (i < c.size) when (c[i]) {
             10 -> i += 9
@@ -264,6 +266,8 @@ class ComposeView(context: Context) : ViewGroup(context) {
             21 -> i += 8
             22 -> i += 11
             23 -> i += 11 + c[i + 10]
+            24 -> { l.images.put(c[i + 1], AndroidImageBitmaps[c[i + 1]] ?: error("no image ${c[i + 1]}")); i += 14 + c[i + 13] }
+            25 -> i += 2
             else -> error("command ${c[i]}")
         }
     }
@@ -382,8 +386,25 @@ class ComposeView(context: Context) : ViewGroup(context) {
         val x = g(i + 5); val y = g(i + 6)
         picturePaint.alpha = (g(i + 7) * 255).roundToInt()
         picturePaint.colorFilter = if (outer[i + 8] != 0) android.graphics.BlendModeColorFilter(outer[i + 9], android.graphics.BlendMode.SRC_IN) else null
+        picturePaint.blendMode = blend
         cv.drawBitmap(b, x, y, picturePaint)
     }
+    /** AndroidCanvas.drawImageRect, with the paint as CanvasDrawScope sets it up. */
+    private fun image(cv: Canvas, b: Bitmap, i: Int) {
+        src.set(c[i + 2], c[i + 3], c[i + 4], c[i + 5]); dst.set(g(i + 6), g(i + 7), g(i + 8), g(i + 9))
+        imagePaint.alpha = (g(i + 10) * 255).roundToInt(); imagePaint.isFilterBitmap = c[i + 11] == 0; imagePaint.blendMode = blend
+        imagePaint.colorFilter = when (c[i + 12]) {
+            1 -> android.graphics.BlendModeColorFilter(c[i + 14], blendModes[c[i + 15]])
+            2 -> ColorMatrixColorFilter(FloatArray(20) { g(i + 14 + it) })
+            else -> null
+        }
+        cv.drawBitmap(b, src, dst, imagePaint)
+    }
+    private val src = Rect(); private val dst = RectF()
+    private val imagePaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.DITHER_FLAG or Paint.FILTER_BITMAP_FLAG)
+    private val blendModes = android.graphics.BlendMode.values()
+    /** The blend mode of the next drawings; null for the usual one. */
+    private var blend: android.graphics.BlendMode? = null
     private val picturePaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private fun play(cv: Canvas, l0: Layer) {
         var i = 0
@@ -408,7 +429,7 @@ class ComposeView(context: Context) : ViewGroup(context) {
             }
             13 -> {
                 val l = l0.texts[c[i + 1]]
-                l.paint.color = c[i + 4]
+                l.paint.color = c[i + 4]; l.paint.blendMode = blend
                 cv.save(); cv.translate(g(i + 2), g(i + 3) + Bridge.tops[c[i + 1]]); l.draw(cv); cv.restore(); i += 5
             }
             14 -> {
@@ -438,6 +459,8 @@ class ComposeView(context: Context) : ViewGroup(context) {
             }
             19 -> { cv.saveLayerAlpha(null, (g(i + 1) * 255).toInt()); i += 2 }
             23 -> { picture(cv, l0, i); i += 11 + c[i + 10] }
+            24 -> { image(cv, l0.images[c[i + 1]] ?: AndroidImageBitmaps[c[i + 1]]!!, i); i += 14 + c[i + 13] }
+            25 -> { blend = if (c[i + 1] < 0) null else blendModes[c[i + 1]]; paint.blendMode = blend; i += 2 }
             else -> error("command $op at $i")
         }
     }
@@ -446,7 +469,8 @@ class ComposeView(context: Context) : ViewGroup(context) {
     private var native: ViewHolder? = null
     // The focused Swift field, as Android's input method sees it.
     private val imm by lazy { context.getSystemService(InputMethodManager::class.java) }
-    init { isFocusable = true; isFocusableInTouchMode = true }
+    // Without the highlight Android would draw over all of it after a key press; what has the focus shows it itself (AndroidComposeView).
+    init { isFocusable = true; isFocusableInTouchMode = true; defaultFocusHighlightEnabled = false }
     internal val textOverlays = AndroidTextFieldOverlays(this)
     /** As Compose's DisposeOnDetachedFromWindow: the content ends with the window, and starts again if the view comes back. */
     override fun onDetachedFromWindow() {
