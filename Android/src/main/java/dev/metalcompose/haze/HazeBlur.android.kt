@@ -25,6 +25,7 @@ internal class Haze(val id: Int) {
     // The places of the values: see HazeBlur.android.swift.
     val bounded get() = words[1] and 1 != 0
     val own get() = words[1] and 2 != 0
+    private val glass get() = words[1] and 4 != 0
     val x get() = f(2); val y get() = f(3); val w get() = f(4); val h get() = f(5)
     val l get() = f(6); val t get() = f(7); val r get() = f(8); val b get() = f(9)
     val background get() = words[12]
@@ -37,13 +38,13 @@ internal class Haze(val id: Int) {
 
     @TargetApi(31)
     fun setEffect(context: Context) {
-        node.alpha = f(10); node.clipToBounds = bounded
+        node.alpha = f(10); node.clipToBounds = bounded || glass
         val sx = width / (r - l); val sy = height / (b - t)
         // Android 12 can keep showing old pixels when only a nested layer changed. A fresh effect refreshes them.
         val key = words.copyOfRange(14 + 3 * sources, words.size) + intArrayOf(width, height, l.toRawBits(), t.toRawBits(), r.toRawBits(), b.toRawBits(), w.toRawBits(), h.toRawBits())
         if (Build.VERSION.SDK_INT != 31 && made?.contentEquals(key) == true) return
         made = key
-        node.setRenderEffect(createRenderEffect(context, sx, sy))
+        node.setRenderEffect(if (glass) HazeGlass.effect(words, 14 + 3 * sources, width, height, -l * sx, -t * sy, w * sx, h * sy) else createRenderEffect(context, sx, sy))
     }
 
     @TargetApi(31)

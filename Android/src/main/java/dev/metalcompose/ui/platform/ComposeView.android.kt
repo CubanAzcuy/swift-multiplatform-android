@@ -24,6 +24,7 @@ import dev.metalcompose.ui.graphics.AndroidImageBitmaps
 
 import android.content.Context
 import dev.metalcompose.haze.Haze
+import dev.metalcompose.haze.HazeGlass
 import android.os.Build
 import android.graphics.*
 import android.text.BoringLayout
@@ -357,6 +358,7 @@ class ComposeView(context: Context) : ViewGroup(context) {
             23 -> i += 11 + c[i + 10]
             24 -> { l.images.put(c[i + 1], AndroidImageBitmaps[c[i + 1]] ?: error("no image ${c[i + 1]}")); i += 14 + c[i + 13] }
             25 -> i += 2
+            27 -> i += 2 + c[i + 1]
             else -> error("command ${c[i]}")
         }
         before?.let { drop(l, it) }
@@ -519,6 +521,7 @@ class ComposeView(context: Context) : ViewGroup(context) {
                 }
                 i += 2 + c[i + 1]
             }
+            27 -> { if (Build.VERSION.SDK_INT >= 33) HazeGlass.drawRim(cv, c, i + 2); i += 2 + c[i + 1] }
             13 -> {
                 val l = l0.texts[c[i + 1]]
                 l.paint.color = c[i + 4]; l.paint.blendMode = blend
