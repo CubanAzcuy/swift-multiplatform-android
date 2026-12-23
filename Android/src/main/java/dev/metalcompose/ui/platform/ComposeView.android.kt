@@ -261,6 +261,7 @@ class ComposeView(context: Context) : ViewGroup(context) {
             19 -> i += 2
             20 -> i += 8 + 2 * c[i + 3]
             21 -> i += 8
+            22 -> i += 11
             else -> error("command ${c[i]}")
         }
     }
@@ -394,11 +395,18 @@ class ComposeView(context: Context) : ViewGroup(context) {
                 paint.strokeCap = when (c[i + 4]) { 1 -> Paint.Cap.ROUND; 2 -> Paint.Cap.SQUARE; else -> Paint.Cap.BUTT }
                 val even = c[i + 3] != 0; i = readPath(i + 5)
                 path.fillType = if (even) Path.FillType.EVEN_ODD else Path.FillType.WINDING
-                cv.drawPath(path, paint)
+                cv.drawPath(path, paint); paint.shader = null
             }
             18 -> { val diff = c[i + 1] != 0; i = readPath(i + 2); cv.save(); if (diff) cv.clipOutPath(path) else cv.clipPath(path) }
             20 -> { paint.shader = gradient(i); i += 8 + 2 * c[i + 3] }
             21 -> { cv.save(); cv.translate(g(i + 6), g(i + 7)); ripples.draw(cv, c[i + 1], c[i + 2], c[i + 3], c[i + 4], c[i + 5]); cv.restore(); i += 8 }
+            22 -> {
+                paint.color = c[i + 1]; val s = g(i + 2)
+                paint.style = if (s >= 0) Paint.Style.STROKE else Paint.Style.FILL; if (s >= 0) paint.strokeWidth = s
+                paint.strokeCap = when (c[i + 3]) { 1 -> Paint.Cap.ROUND; 2 -> Paint.Cap.SQUARE; else -> Paint.Cap.BUTT }
+                cv.drawArc(g(i + 5), g(i + 6), g(i + 7), g(i + 8), g(i + 9), g(i + 10), c[i + 4] != 0, paint)
+                paint.shader = null; i += 11
+            }
             19 -> { cv.saveLayerAlpha(null, (g(i + 1) * 255).toInt()); i += 2 }
             else -> error("command $op at $i")
         }
@@ -441,6 +449,10 @@ class ComposeView(context: Context) : ViewGroup(context) {
             6 -> performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
             7 -> performHapticFeedback(feedbackConstantOrFallback(a))
             8 -> imm.hideSoftInputFromWindow(windowToken, 0)
+            9 -> (context as? android.app.Activity)?.window?.let {        // dark icons in the system bars, for a light app
+                if (Build.VERSION.SDK_INT >= 30) it.insetsController?.setSystemBarsAppearance(if (a != 0) LIGHT_BARS else 0, LIGHT_BARS)
+                else @Suppress("DEPRECATION") { val f = SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR; val v = it.decorView; v.systemUiVisibility = if (a != 0) v.systemUiVisibility or f else v.systemUiVisibility and f.inv() }
+            }
         }
     }
     private val keysDown = HashSet<Int>()
