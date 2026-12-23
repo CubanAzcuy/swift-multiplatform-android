@@ -57,6 +57,7 @@ private enum class Role { Button, Checkbox, Switch, RadioButton, Tab, Image, Dro
 /** Same numbers as SemanticsBit in Swift. */
 private const val Click = 1; private const val LongClick = 2; private const val Expand = 4; private const val Collapse = 8; private const val Dismiss = 16
 private const val ImeEnter = 1024; private const val Copy = 2048; private const val Cut = 4096; private const val Paste = 8192
+private const val FillData = 262144
 private const val PageUp = 16384; private const val PageDown = 32768; private const val PageLeft = 65536; private const val PageRight = 131072
 private const val SetText = 32; private const val SetProgress = 64; private const val ScrollBy = 128; private const val SetSelection = 256; private const val RequestFocus = 512
 
@@ -91,6 +92,7 @@ private class Node(val id: Int, val parent: Node?) {
     var contentDescription: String? = null; var text: String? = null; var stateDescription: String? = null; var paneTitle: String? = null
     var testTag: String? = null; var error: String? = null; var editableText: String? = null
     var testTagAsResourceId = false; var accessibilityClassName: String? = null
+    var contentHints: String? = null; var dataType = -1; var fillText: String? = null
     var links: List<Link> = emptyList()
     var actions = 0; val labels = SparseArray<String>(); var customActions: List<String> = emptyList()
     var children: List<Node> = emptyList()
@@ -210,8 +212,8 @@ internal class AndroidComposeViewAccessibilityDelegateCompat(private val view: C
             val hasCollection = b(); val c = intArrayOf(n(), n()); if (hasCollection) x.collection = c
             val hasItem = b(); val it = intArrayOf(n(), n(), n(), n()); if (hasItem) x.item = it
             x.horizontal = axis(); x.vertical = axis(); x.viewport = f(); x.selectionStart = n(); x.selectionEnd = n(); x.layout = n(); x.nativeView = n()
-            x.contentDescription = s(); x.text = s(); x.stateDescription = s(); x.paneTitle = s(); x.testTag = s(); x.error = s(); x.editableText = s(); x.accessibilityClassName = s()
-            x.actions = n(); for (k in 0 until 18) if (x.actions and (1 shl k) != 0) s()?.let { l -> x.labels.put(1 shl k, l) }
+            x.contentDescription = s(); x.text = s(); x.stateDescription = s(); x.paneTitle = s(); x.testTag = s(); x.error = s(); x.editableText = s(); x.accessibilityClassName = s(); x.contentHints = s(); x.dataType = n(); x.fillText = s()
+            x.actions = n(); for (k in 0 until 19) if (x.actions and (1 shl k) != 0) s()?.let { l -> x.labels.put(1 shl k, l) }
             x.customActions = List(n()) { s() ?: "" }
             x.links = List(n()) { Link(n(), n(), s()) }
             return x
@@ -299,6 +301,54 @@ internal class AndroidComposeViewAccessibilityDelegateCompat(private val view: C
         return out
     }
     private fun realChildren(n: Node) = if (n.children.any { it.isFake }) n.children.filter { !it.isFake } else n.children
+    // endregion
+
+    // region Autofill (PopulateViewStructure.android.kt)
+
+    private fun related(n: Node) = n.has(FillData) || n.contentHints != null || n.dataType >= 0
+
+    fun populateViewStructure(root: android.view.ViewStructure) {
+        stale = true; update()
+        val tree = this.root ?: return
+        val rootId = view.autofillId
+        fun text(n: Node, out: StringBuilder) { n.text?.let { out.append(it).append('\n') }; n.children.forEach { if (!it.isFake && !it.merging) text(it, out) } }
+        fun fill(s: android.view.ViewStructure, n: Node) {
+            val id = virtualId(n)
+            s.setAutofillId(rootId, id); s.setId(id, view.context.packageName, null, null)
+            n.contentDescription?.let { s.setContentDescription(it) }
+            if (n.focused >= 0) { s.setFocusable(true); s.setFocused(n.focused == 1) }
+            if (n.has(Click)) s.setClickable(true)
+            if (n.has(LongClick)) s.setLongClickable(true)
+            if (n.disabled) s.setEnabled(false)
+            val type = if (n.dataType >= 0) n.dataType else if (n.has(SetText)) View.AUTOFILL_TYPE_TEXT else if (n.toggle >= 0) View.AUTOFILL_TYPE_TOGGLE else -1
+            if (type >= 0) s.setAutofillType(type)
+            (n.fillText ?: n.editableText)?.let { s.setAutofillValue(android.view.autofill.AutofillValue.forText(it)) }
+            val hints = n.contentHints?.split('\n')
+            hints?.let { s.setAutofillHints(it.toTypedArray()) }
+            s.setDimens(n.whole.left, n.whole.top, 0, 0, n.whole.width(), n.whole.height())
+            if (n.selected >= 0) s.setSelected(n.selected == 1)
+            if (n.toggle >= 0) { s.setCheckable(true); s.setChecked(n.toggle == 1) }
+            else if (n.selected >= 0 && n.role != Role.Tab) { s.setCheckable(true); s.setChecked(n.selected == 1) }
+            val password = n.password || hints?.contains(View.AUTOFILL_HINT_PASSWORD) == true
+            s.setDataIsSensitive(true)
+            s.setVisibility(if (n.hidden) View.INVISIBLE else View.VISIBLE)
+            val t = StringBuilder().also { text(n, it) }
+            if (t.isNotEmpty()) { s.setText(t); s.setClassName("android.widget.TextView") }
+            if (n.has(SetText)) {
+                s.setClassName("android.widget.EditText")
+                if (password) s.setInputType(android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD)
+            }
+        }
+        fun children(n: Node, parent: android.view.ViewStructure) {
+            for (c in n.children) {
+                if (c.isFake) continue
+                if (!related(c)) { children(c, parent); continue }
+                val child = parent.newChild(parent.addChildCount(1))
+                fill(child, c); children(c, child)
+            }
+        }
+        children(tree, root)
+    }
     // endregion
 
     // region AccessibilityNodeProvider

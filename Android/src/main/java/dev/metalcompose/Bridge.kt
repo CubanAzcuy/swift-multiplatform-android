@@ -91,6 +91,8 @@ object Bridge {
     @JvmStatic external fun key(code: Int, meta: Int, unicode: Int, down: Boolean): Boolean
     /** The focused field's text as shown, and its selection and options (null when no field is focused). */
     fun imeText() = imeField(0) ?: ""
+    /** The focused field's text itself, for autofill. */
+    fun autofillText() = imeField(2)
     fun imeState(): ImeState { imeField(1); return ImeState(words) }
     fun hasField() = fieldId() != 0
     /** Which field has the focus; 0 for none. */

@@ -21,6 +21,7 @@ package dev.metalcompose
 import kotlin.math.roundToInt
 import dev.metalcompose.foundation.text.selection.AndroidTextFieldOverlays
 import dev.metalcompose.ui.graphics.AndroidImageBitmaps
+import dev.metalcompose.ui.autofill.AndroidAutofillManager
 
 import android.content.Context
 import dev.metalcompose.haze.Haze
@@ -566,6 +567,11 @@ class ComposeView(context: Context) : ViewGroup(context) {
     // Without the highlight Android would draw over all of it after a key press; what has the focus shows it itself (AndroidComposeView).
     init { isFocusable = true; isFocusableInTouchMode = true; defaultFocusHighlightEnabled = false }
     internal val textOverlays = AndroidTextFieldOverlays(this)
+    private val autofillManager = AndroidAutofillManager(this)
+    override fun onProvideAutofillVirtualStructure(structure: android.view.ViewStructure, flags: Int) {
+        accessibility.populateViewStructure(structure)
+    }
+    override fun autofill(values: SparseArray<android.view.autofill.AutofillValue>) { autofillManager?.performAutofill(values) }
     /** As Compose's DisposeOnDetachedFromWindow: the content ends with the window, and starts again if the view comes back. */
     override fun onDetachedFromWindow() {
         super.onDetachedFromWindow(); textOverlays.hide(); if (started) Bridge.backCancelled(); updateBack(false); inputManager.unregisterInputDeviceListener(inputDevices); viewTreeObserver.removeOnTouchModeChangeListener(touchMode)
@@ -596,6 +602,7 @@ class ComposeView(context: Context) : ViewGroup(context) {
             6 -> performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
             7 -> performHapticFeedback(feedbackConstantOrFallback(a))
             8 -> imm.hideSoftInputFromWindow(windowToken, 0)
+            in 10..16 -> autofillManager.call(what, a, b, c, d)
             9 -> (context as? android.app.Activity)?.window?.let {        // dark icons in the system bars, for a light app
                 if (Build.VERSION.SDK_INT >= 30) it.insetsController?.setSystemBarsAppearance(if (a != 0) LIGHT_BARS else 0, LIGHT_BARS)
                 else @Suppress("DEPRECATION") { val f = SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR; val v = it.decorView; v.systemUiVisibility = if (a != 0) v.systemUiVisibility or f else v.systemUiVisibility and f.inv() }

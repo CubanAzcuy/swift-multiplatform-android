@@ -83,6 +83,7 @@ class AndroidTextContextMenuToolbarProvider(private val view: View) {
         edit(1, android.R.id.copy, android.R.string.copy)
         if (canPaste()) edit(2, android.R.id.paste, android.R.string.paste)
         edit(3, android.R.id.selectAll, android.R.string.selectAll)
+        edit(4, android.R.id.autofill, android.R.string.autofill)
         known?.actions?.drop(1)?.forEach { assist(menu, order++, false, it) }
         if (min != max && text.isNotEmpty()) for (r in processors()) {
             menu.add(3, order, order++, r.loadLabel(view.context.packageManager).toString()).apply {
