@@ -55,7 +55,8 @@ import kotlin.math.ceil
 
 /** Android's side of Compose's AndroidComposeView: hosts, replays the list, forwards touch. No UI logic. */
 class ComposeView @JvmOverloads constructor(context: Context, attrs: android.util.AttributeSet? = null) : ViewGroup(context, attrs) {
-    private class Layer(id: Int, val owner: ComposeView) {
+    private class Layer(val id: Int, val owner: ComposeView) {
+        var animates = false; val redraw = { owner.animate(this) }
         var parent: Layer? = null; var raised = false; var queued = false; var cut: Path? = null; var partClip = false
         /** The last frame in which something in it changed. */
         var changed = 0; var hazes: ArrayList<Haze>? = null
@@ -320,6 +321,7 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
         mine { drawContent(canvas) }
     }
     private fun drawContent(canvas: Canvas) {
+        if (!wanted && animating.isNotEmpty()) stamp++
         if (wanted) {
             wanted = false
             val t0 = System.nanoTime()
@@ -335,6 +337,7 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
             stages += intArrayOf(Bridge.stat(4), Bridge.stat(5), Bridge.stat(6))
             if (wanted && !holding) { postInvalidateOnAnimation() }
         }
+        drawEdges()
         if (returned) { returned = false; for (r in roots) restore(layer(r)) }
         for (i in 0 until holders.size()) { val h = holders.valueAt(i); if (h.isLayoutRequested && h.width > 0) h.placeAt(h.left, h.top, h.width, h.height); if (h.dirty) changed(viewLayers[h.viewId]); h.recordIfNeeded() }
         recordHazes()
@@ -435,6 +438,7 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
             24 -> { l.images.put(c[i + 1], AndroidImageBitmaps[c[i + 1]] ?: error("no image ${c[i + 1]}")); i += 14 + c[i + 13] }
             25 -> i += 2
             27 -> i += 2 + c[i + 1]
+            28 -> i += 2
             else -> error("command ${c[i]}")
         }
         before?.let { drop(l, it) }
@@ -491,6 +495,7 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
             4 -> { layers[w.get(i + 1)]?.let { l -> l.hazes?.let { h -> l.hazes = null; l.owner.drop(l, h) }; l.node.discardDisplayList() }; layers.remove(w.get(i + 1)); i += 2 }
             5 -> { Bridge.layouts.remove(w.get(i + 1)); Bridge.tops.delete(w.get(i + 1)); i += 2 }
             7 -> { Bridge.pictures.remove(w.get(i + 1)); i += 2 }
+            10 -> { dev.metalcompose.foundation.OverscrollEffects.remove(w.get(i + 1)); i += 2 }
             8 -> { val n = w.get(i + 1); c = IntArray(n + 1) { w.get(i + 1 + it) }; readPath(0); free = Path(path); i += 2 + n }
             6 -> { val from = i + 2; roots = IntArray(w.get(i + 1)) { w.get(from + it) }; i = from + roots.size }
             else -> error("op $op at $i of $count")
@@ -543,10 +548,22 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
         play(Canvas(b), l)
         blend = null; paint.blendMode = null; c = outer
     }
+    /** Layers whose edge effect moves: drawn again in the next frame, without Swift. */
+    private var animating = ArrayList<Layer>()
+    private fun animate(l: Layer) { if (!l.animates) { l.animates = true; animating += l; postInvalidateOnAnimation() } }
+    private fun drawEdges() {
+        if (animating.isEmpty()) return
+        val now = animating; animating = ArrayList()
+        for (l in now) { l.animates = false; if (layers[l.id] === l && l.node.hasDisplayList()) { changed(l); record(l) } }
+    }
     private fun record(l0: Layer) {
         val cv = l0.node.beginRecording(); c = l0.commands
         l0.cut?.let { cv.clipPath(it) }
-        play(cv, l0)
+        val edges = if (c.size > 1 && c[0] == 28) dev.metalcompose.foundation.OverscrollEffects[c[1]] else null
+        if (edges == null) play(cv, l0) else {
+            edges.onInvalidate = l0.redraw
+            if (edges.draw(cv, l0.node.width, l0.node.height) { play(it, l0) }) animate(l0)
+        }
         l0.node.endRecording()
     }
     /** Vector images as Compose has them: drawn once into a bitmap of their size, one of only transparency when they have one colour, then tinted. */
@@ -643,6 +660,7 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
             19 -> { cv.saveLayerAlpha(null, (g(i + 1) * 255).toInt()); i += 2 }
             23 -> { picture(cv, l0, i); i += 11 + c[i + 10] }
             24 -> { image(cv, l0.images[c[i + 1]] ?: AndroidImageBitmaps[c[i + 1]]!!, i); i += 14 + c[i + 13] }
+            28 -> i += 2          // see record
             25 -> { blend = if (c[i + 1] < 0) null else blendModes[c[i + 1]]; paint.blendMode = blend; i += 2 }
             else -> error("command $op at $i")
         }
