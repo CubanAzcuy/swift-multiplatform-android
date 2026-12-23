@@ -474,8 +474,8 @@ class ComposeView(context: Context) : ViewGroup(context) {
     private fun gradient(i: Int): Shader = Haze.gradient(c, i)
     private fun imageShader(l: Layer, i: Int): Shader {
         fun tile(t: Int) = when (t) { 1 -> Shader.TileMode.REPEAT; 2 -> Shader.TileMode.MIRROR; 3 -> if (Build.VERSION.SDK_INT >= 31) Shader.TileMode.DECAL else Shader.TileMode.CLAMP; else -> Shader.TileMode.CLAMP }
-        val s = android.graphics.BitmapShader(l.images[c[i + 4]]!!, tile(c[i + 2]), tile(c[i + 5]))
-        s.setLocalMatrix(Matrix().apply { setScale(g(i + 8), g(i + 8)); postTranslate(g(i + 6), g(i + 7)) })
+        val s = android.graphics.BitmapShader(l.images[c[i + 4]]!!, tile(c[i + 2] and 255), tile(c[i + 2] shr 8))
+        s.setLocalMatrix(Matrix().apply { setScale(g(i + 7), g(i + 7)); postTranslate(g(i + 5), g(i + 6)) })
         return s
     }
 
