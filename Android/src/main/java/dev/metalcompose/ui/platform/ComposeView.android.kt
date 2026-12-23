@@ -75,6 +75,7 @@ class ComposeView(context: Context) : ViewGroup(context) {
 
     init { setWillNotDraw(false); clipChildren = false; addView(natives); Bridge.host = this; Bridge.logIfDebuggable(context); importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_YES }
 
+    internal val ripples = dev.metalcompose.material.ripple.Ripples(dev.metalcompose.material.ripple.RippleContainer(context).also { addView(it) })
     internal val accessibility = AndroidComposeViewAccessibilityDelegateCompat(this)
     /** Accessibility on without an accessibility service, for tests. */
     var forceAccessibilityForTesting by accessibility::forceServicesForTesting
@@ -259,6 +260,7 @@ class ComposeView(context: Context) : ViewGroup(context) {
             18 -> i += 3 + c[i + 2]
             19 -> i += 2
             20 -> i += 8 + 2 * c[i + 3]
+            21 -> i += 8
             else -> error("command ${c[i]}")
         }
     }
@@ -296,7 +298,7 @@ class ComposeView(context: Context) : ViewGroup(context) {
                 i += 6
             }
             4 -> { layers[w.get(i + 1)]?.node?.discardDisplayList(); layers.remove(w.get(i + 1)); i += 2 }
-            5 -> { Bridge.layouts.remove(w.get(i + 1)); i += 2 }
+            5 -> { Bridge.layouts.remove(w.get(i + 1)); Bridge.tops.delete(w.get(i + 1)); i += 2 }
             6 -> { val from = i + 2; roots = IntArray(w.get(i + 1)) { w.get(from + it) }; i = from + roots.size }
             else -> error("op $op at $i of $count")
         }
@@ -356,7 +358,7 @@ class ComposeView(context: Context) : ViewGroup(context) {
             13 -> {
                 val l = l0.texts[c[i + 1]]
                 l.paint.color = c[i + 4]
-                cv.save(); cv.translate(g(i + 2), g(i + 3)); l.draw(cv); cv.restore(); i += 5
+                cv.save(); cv.translate(g(i + 2), g(i + 3) + Bridge.tops[c[i + 1]]); l.draw(cv); cv.restore(); i += 5
             }
             14 -> {
                 cv.save()
@@ -375,6 +377,7 @@ class ComposeView(context: Context) : ViewGroup(context) {
             }
             18 -> { val diff = c[i + 1] != 0; i = readPath(i + 2); cv.save(); if (diff) cv.clipOutPath(path) else cv.clipPath(path) }
             20 -> { paint.shader = gradient(i); i += 8 + 2 * c[i + 3] }
+            21 -> { cv.save(); cv.translate(g(i + 6), g(i + 7)); ripples.draw(cv, c[i + 1], c[i + 2], c[i + 3], c[i + 4], c[i + 5]); cv.restore(); i += 8 }
             19 -> { cv.saveLayerAlpha(null, (g(i + 1) * 255).toInt()); i += 2 }
             else -> error("command $op at $i")
         }

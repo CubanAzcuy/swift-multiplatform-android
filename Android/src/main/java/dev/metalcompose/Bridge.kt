@@ -89,6 +89,9 @@ object Bridge {
     /** Which field has the focus; 0 for none. */
     @JvmStatic external fun fieldId(): Int
     @JvmStatic fun ime(what: Int, a: Int, b: Int, c: Int, d: Int) { host?.ime(what, a, b, c, d) }
+    @JvmStatic external fun rippleChanged(id: Int)
+    /** `what`: 0 press, 1 release, 2 the ripple is gone. */
+    @JvmStatic fun ripple(what: Int, id: Int, x: Float, y: Float, w: Int, h: Int, radius: Int, color: Int, bounded: Boolean) { host?.ripples?.change(what, id, x, y, w, h, radius, color, bounded) }
     @JvmStatic fun clipboard(set: String?): String? {
         val m = host?.context?.getSystemService(android.content.ClipboardManager::class.java) ?: return null
         if (set != null) { m.setPrimaryClip(android.content.ClipData.newPlainText("plain text", set)); return null }
@@ -187,14 +190,16 @@ object Bridge {
         // Letter spacing is a part of the font size; `look` has the rest of the paragraph's style, see paragraphLook in Swift.
         if (letterSpacing != 0f) p.letterSpacing = if (look and 16 != 0) letterSpacing else sp(letterSpacing) / p.textSize
         p.isUnderlineText = look and 32 != 0; p.isStrikeThruText = look and 64 != 0
+        var span: LineHeightStyleSpan? = null
         val s = if (spans == 0 && lineHeight == 0f) plain else styled(plain, spans).also {
             if (lineHeight == 0f) return@also
             val h = if (p.textSize == size) lineHeight else lineHeight / size * p.textSize        // in proportion, as resolveLineHeightInPx
             val end = if (plain.isEmpty() || plain.last() == '\n') plain.length + 1 else plain.length
-            it.setSpan(LineHeightStyleSpan(h, 0, end, look and 1 != 0, look and 2 != 0, floatArrayOf(0f, 0.5f, -1f, 1f)[look shr 2 and 3]), 0, plain.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            span = LineHeightStyleSpan(h, 0, end, look and 1 != 0, look and 2 != 0, floatArrayOf(0f, 0.5f, -1f, 1f)[look shr 2 and 3])
+            it.setSpan(span, 0, plain.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         }
         val align = look shr 8 and 7
-        if (align > 1) return keep(aligned(s, p, minWidth, width, maxLines, ellipsis, align), s, p, width, true)
+        if (align > 1) return keep(aligned(s, p, minWidth, width, maxLines, ellipsis, align), s, p, width, true, span)
         // As Compose's TextLayout: text that is one simple line gets a BoringLayout, whose line is a whole number of pixels wide.
         val boring = if (android.os.Build.VERSION.SDK_INT >= 33) BoringLayout.isBoring(s, p, TextDirectionHeuristics.FIRSTSTRONG_LTR, true, null) else BoringLayout.isBoring(s, p)
         val w = if (width >= 0) width else boring?.width ?: (ceil(Layout.getDesiredWidth(s, p)).toInt() + 1)
@@ -203,17 +208,20 @@ object Bridge {
             if (android.os.Build.VERSION.SDK_INT >= 33) BoringLayout(s, p, w, Layout.Alignment.ALIGN_NORMAL, 1f, 0f, boring, false, cut, w, true)
             else BoringLayout(s, p, w, Layout.Alignment.ALIGN_NORMAL, 1f, 0f, boring, false, cut, w)
         } else staticLayout(s, p, w, maxLines, ellipsis)
-        return keep(l, s, p, width, false)
+        return keep(l, s, p, width, false, span)
     }
+    /** How far down a text starts, where that isn't 0. */
+    val tops = android.util.SparseIntArray()
     /** Tells Swift about the lines and keeps the layout for drawing. */
-    private fun keep(l: Layout, s: CharSequence, p: TextPaint, width: Int, whole: Boolean): Int {
-        val n = l.lineCount
+    private fun keep(l: Layout, s: CharSequence, p: TextPaint, width: Int, whole: Boolean, span: LineHeightStyleSpan?): Int {
+        val n = l.lineCount; val top = span?.topPadding ?: 0
+        if (top != 0) tops.put(nextText, top)
         var max = 0f
         words.put(0, n); words.put(2, if (n > 0 && l.getEllipsisCount(n - 1) > 0) 1 else 0)
         for (i in 0 until n) {
             val o = 3 + i * 7; val lw = l.getLineWidth(i); max = maxOf(max, lw)
-            words.put(o, l.getLineLeft(i).toRawBits()); words.put(o + 1, lw.toRawBits()); words.put(o + 2, l.getLineTop(i).toFloat().toRawBits())
-            words.put(o + 3, l.getLineBaseline(i).toFloat().toRawBits()); words.put(o + 4, l.getLineBottom(i).toFloat().toRawBits())
+            words.put(o, l.getLineLeft(i).toRawBits()); words.put(o + 1, lw.toRawBits()); words.put(o + 2, (l.getLineTop(i) + if (i == 0) 0 else top).toFloat().toRawBits())
+            words.put(o + 3, (l.getLineBaseline(i) + top).toFloat().toRawBits()); words.put(o + 4, (l.getLineBottom(i) + top + if (i == n - 1) span?.bottomPadding ?: 0 else 0).toFloat().toRawBits())
             words.put(o + 5, l.getLineStart(i)); words.put(o + 6, l.getLineEnd(i))
         }
         // As wide as Compose makes it: text that had to wrap, or was cut, takes the width it was given.

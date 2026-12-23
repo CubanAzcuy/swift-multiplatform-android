@@ -29,6 +29,9 @@ internal class LineHeightStyleSpan(
     private var ascent = Int.MIN_VALUE
     private var descent = Int.MIN_VALUE
     private var lastDescent = Int.MIN_VALUE
+    /** Room to add around the text when the line height is less than the font's, so that nothing is cut off (TextLayout's getLineHeightPaddings). */
+    var topPadding = 0; private set
+    var bottomPadding = 0; private set
 
     override fun chooseHeight(text: CharSequence, start: Int, end: Int, spanStartVertical: Int, lineHeight: Int, fontMetricsInt: FontMetricsInt) {
         if (fontMetricsInt.lineHeight() <= 0) return
@@ -48,6 +51,7 @@ internal class LineHeightStyleSpan(
         ascent = descent - ceiled
         firstAscent = if (trimFirstLineTop) fm.ascent else ascent
         lastDescent = if (trimLastLineBottom) fm.descent else descent
+        topPadding = maxOf(0, firstAscent - fm.ascent); bottomPadding = maxOf(0, fm.descent - lastDescent)
     }
 }
 
