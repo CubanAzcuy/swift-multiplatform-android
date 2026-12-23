@@ -99,7 +99,8 @@ object Bridge {
     private var logging = false
     /** While developing, what Swift prints is in the log. */
     fun logIfDebuggable(c: Context) {
-        if (logging || c.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE == 0) return
+        val app = c.applicationInfo
+        if (logging || app.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE == 0 && !app.isProfileableByShell) return
         logging = true; sendOutputToLog()
     }
     @JvmStatic external fun frame(buffer: ByteBuffer, nanos: Long): Int

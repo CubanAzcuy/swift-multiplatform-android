@@ -1,0 +1,6 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Lets simpleperf record the app without it being debuggable, which would slow it down. Release builds don't have it. -->
+    <application>
+        <profileable android:shell="true" />
+    </application>
+</manifest>
