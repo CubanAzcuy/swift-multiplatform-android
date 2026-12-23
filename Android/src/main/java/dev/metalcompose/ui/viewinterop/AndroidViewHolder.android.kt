@@ -104,10 +104,14 @@ class ViewHolder(context: Context, val view: View, private val host: ComposeView
     // Touch.
     override fun requestDisallowInterceptTouchEvent(disallow: Boolean) { Bridge.viewDisallowsIntercept(viewId, disallow); super.requestDisallowInterceptTouchEvent(disallow) }
     override fun shouldDelayChildPressedState() = true
+    private var downLeft = 0; private var downTop = 0
     fun touch(e: MotionEvent, cancel: Boolean): Boolean {
         val c = MotionEvent.obtain(e)
         if (cancel) c.action = MotionEvent.ACTION_CANCEL
-        c.offsetLocation(-left.toFloat(), -top.toFloat())
+        // Seen from where the view was when the finger came down: when its own scrolling moves the containers around it, a
+        // collapsing header for example, the view would otherwise lose that much of the finger's way.
+        if (e.actionMasked == MotionEvent.ACTION_DOWN) { downLeft = left; downTop = top }
+        c.offsetLocation(-downLeft.toFloat(), -downTop.toFloat())
         return dispatchTouchEvent(c).also { c.recycle() }
     }
     override fun requestChildRectangleOnScreen(child: View, r: Rect, immediate: Boolean): Boolean {
