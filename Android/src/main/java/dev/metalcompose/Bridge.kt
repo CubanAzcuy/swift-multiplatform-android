@@ -86,6 +86,10 @@ object Bridge {
     @JvmStatic external fun semantics(buffer: ByteBuffer): Int
     @JvmStatic external fun semanticsAction(id: Int, action: Int, x: Float, y: Float, text: String?): Boolean
     @JvmStatic external fun clearFocus()
+    /** A mouse's wheel (0, with the turn and Android's pixels per notch) or where it hovers (1, and 2 when it leaves). */
+    @JvmStatic external fun mouse(kind: Int, x: Float, y: Float, h: Float, v: Float, hf: Float, vf: Float): Boolean
+    /** 1 text, 2 hand, 3 crosshair, 0 nothing special. */
+    @JvmStatic external fun pointerIcon(x: Float, y: Float): Int
     @JvmStatic external fun imeEdit(op: Int, a: Int, b: Int, text: String?): Boolean
     @JvmStatic private external fun imeField(what: Int): String?
     @JvmStatic external fun key(code: Int, meta: Int, unicode: Int, down: Boolean): Boolean

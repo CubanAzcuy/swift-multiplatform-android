@@ -87,7 +87,24 @@ class ComposeView(context: Context) : ViewGroup(context) {
     /** Accessibility on without an accessibility service, for tests. */
     var forceAccessibilityForTesting by accessibility::forceServicesForTesting
     override fun getAccessibilityNodeProvider(): android.view.accessibility.AccessibilityNodeProvider = accessibility
-    override fun dispatchHoverEvent(e: MotionEvent) = accessibility.dispatchHoverEvent(e) || super.dispatchHoverEvent(e)
+    override fun dispatchHoverEvent(e: MotionEvent): Boolean {
+        if (accessibility.dispatchHoverEvent(e)) return true
+        if (started && e.getToolType(0) == MotionEvent.TOOL_TYPE_MOUSE) Bridge.mouse(if (e.actionMasked == MotionEvent.ACTION_HOVER_EXIT) 2 else 1, e.x, e.y, 0f, 0f, 0f, 0f)
+        return super.dispatchHoverEvent(e)
+    }
+    override fun onGenericMotionEvent(e: MotionEvent): Boolean {
+        if (started && e.actionMasked == MotionEvent.ACTION_SCROLL && e.isFromSource(android.view.InputDevice.SOURCE_CLASS_POINTER)) {
+            val c = android.view.ViewConfiguration.get(context)
+            if (Bridge.mouse(0, e.x, e.y, e.getAxisValue(MotionEvent.AXIS_HSCROLL), e.getAxisValue(MotionEvent.AXIS_VSCROLL), c.scaledHorizontalScrollFactor, c.scaledVerticalScrollFactor)) return true
+        }
+        return super.onGenericMotionEvent(e)
+    }
+    override fun onResolvePointerIcon(e: MotionEvent, pointerIndex: Int): android.view.PointerIcon? {
+        val type = if (!started) 0 else when (Bridge.pointerIcon(e.getX(pointerIndex), e.getY(pointerIndex))) {
+            1 -> android.view.PointerIcon.TYPE_TEXT; 2 -> android.view.PointerIcon.TYPE_HAND; 3 -> android.view.PointerIcon.TYPE_CROSSHAIR; else -> 0
+        }
+        return if (type != 0) android.view.PointerIcon.getSystemIcon(context, type) else super.onResolvePointerIcon(e, pointerIndex)
+    }
     private var semanticsBuffer: ByteBuffer? = null
     /** Swift's current semantics tree, or null before the first frame. */
     fun readSemantics(): java.nio.IntBuffer? {
