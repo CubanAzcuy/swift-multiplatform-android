@@ -57,6 +57,10 @@ object Bridge {
     @JvmStatic fun recommendedTimeout(ms: Int, flags: Int) = host?.accessibility?.manager?.getRecommendedTimeoutMillis(ms, flags) ?: ms
     @JvmStatic external fun canGoBack(): Boolean
     @JvmStatic external fun goBack(): Boolean
+    /** Android 14's back gesture; [goBack] ends it, or [backCancelled] when the finger lets it go. */
+    @JvmStatic external fun backStarted(touchX: Float, touchY: Float, progress: Float, swipeEdge: Int)
+    @JvmStatic external fun backProgressed(touchX: Float, touchY: Float, progress: Float, swipeEdge: Int)
+    @JvmStatic external fun backCancelled()
     @JvmStatic external fun hasDialog(): Boolean
     @JvmStatic fun openUri(uri: String) {
         val c = host?.context ?: return

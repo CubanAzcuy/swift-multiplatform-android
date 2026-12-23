@@ -215,8 +215,19 @@ class ComposeView(context: Context) : ViewGroup(context) {
         if (Build.VERSION.SDK_INT < 33) return
         val d = findOnBackInvokedDispatcher() ?: return
         val old = backCallback as android.window.OnBackInvokedCallback?
-        if (can && old == null) backCallback = android.window.OnBackInvokedCallback { Bridge.goBack() }.also { d.registerOnBackInvokedCallback(android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, it) }
+        if (can && old == null) backCallback = newBackCallback().also { d.registerOnBackInvokedCallback(android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, it) }
         else if (!can && old != null) { d.unregisterOnBackInvokedCallback(old); backCallback = null }
+    }
+
+    /** Android 14 and later also tell how far the back gesture is. */
+    private fun newBackCallback(): android.window.OnBackInvokedCallback {
+        if (Build.VERSION.SDK_INT < 34) return android.window.OnBackInvokedCallback { Bridge.goBack() }
+        return object : android.window.OnBackAnimationCallback {
+            override fun onBackStarted(e: android.window.BackEvent) { if (started) Bridge.backStarted(e.touchX, e.touchY, e.progress, e.swipeEdge) }
+            override fun onBackProgressed(e: android.window.BackEvent) { if (started) Bridge.backProgressed(e.touchX, e.touchY, e.progress, e.swipeEdge) }
+            override fun onBackCancelled() { if (started) Bridge.backCancelled() }
+            override fun onBackInvoked() { Bridge.goBack() }
+        }
     }
 
     private fun holdUntilCommitted() {
@@ -499,7 +510,7 @@ class ComposeView(context: Context) : ViewGroup(context) {
     internal val textOverlays = AndroidTextFieldOverlays(this)
     /** As Compose's DisposeOnDetachedFromWindow: the content ends with the window, and starts again if the view comes back. */
     override fun onDetachedFromWindow() {
-        super.onDetachedFromWindow(); textOverlays.hide(); updateBack(false); inputManager.unregisterInputDeviceListener(inputDevices); viewTreeObserver.removeOnTouchModeChangeListener(touchMode)
+        super.onDetachedFromWindow(); textOverlays.hide(); if (started) Bridge.backCancelled(); updateBack(false); inputManager.unregisterInputDeviceListener(inputDevices); viewTreeObserver.removeOnTouchModeChangeListener(touchMode)
         if (!started || Bridge.host !== this) return
         savedState = Bridge.save(); started = false
         Bridge.stop(activity?.isChangingConfigurations == true)
