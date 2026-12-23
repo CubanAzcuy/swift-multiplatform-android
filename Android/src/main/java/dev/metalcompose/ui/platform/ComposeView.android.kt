@@ -420,7 +420,7 @@ class ComposeView(context: Context) : ViewGroup(context) {
             it.prepareToDraw(); Bridge.pictures.put(outer[i + 1], it)
         }
         val x = g(i + 5); val y = g(i + 6)
-        picturePaint.alpha = (g(i + 7) * 255).roundToInt()
+        picturePaint.alpha = kotlin.math.round(g(i + 7) * 255).toInt()
         picturePaint.colorFilter = if (outer[i + 8] != 0) android.graphics.BlendModeColorFilter(outer[i + 9], android.graphics.BlendMode.SRC_IN) else null
         picturePaint.blendMode = blend
         cv.drawBitmap(b, x, y, picturePaint)
@@ -428,7 +428,7 @@ class ComposeView(context: Context) : ViewGroup(context) {
     /** AndroidCanvas.drawImageRect, with the paint as CanvasDrawScope sets it up. */
     private fun image(cv: Canvas, b: Bitmap, i: Int) {
         src.set(c[i + 2], c[i + 3], c[i + 4], c[i + 5]); dst.set(g(i + 6), g(i + 7), g(i + 8), g(i + 9))
-        imagePaint.alpha = (g(i + 10) * 255).roundToInt(); imagePaint.isFilterBitmap = c[i + 11] == 0; imagePaint.blendMode = blend
+        imagePaint.alpha = kotlin.math.round(g(i + 10) * 255).toInt(); imagePaint.isFilterBitmap = c[i + 11] == 0; imagePaint.blendMode = blend
         imagePaint.colorFilter = when (c[i + 12]) {
             1 -> android.graphics.BlendModeColorFilter(c[i + 14], blendModes[c[i + 15]])
             2 -> ColorMatrixColorFilter(FloatArray(20) { g(i + 14 + it) })
