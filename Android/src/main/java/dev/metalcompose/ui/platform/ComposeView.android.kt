@@ -51,7 +51,7 @@ import kotlin.math.ceil
 /** Android's side of Compose's AndroidComposeView: hosts, replays the list, forwards touch. No UI logic. */
 class ComposeView(context: Context) : ViewGroup(context) {
     private class Layer(id: Int) {
-        var parent: Layer? = null; var raised = false; var queued = false; var cut: Path? = null
+        var parent: Layer? = null; var raised = false; var queued = false; var cut: Path? = null; var partClip = false
         val node = RenderNode("l$id"); val outline = Outline().apply { alpha = 1f }     // starts at 0, which casts no shadow
         /** Kept because Android discards a RenderNode's drawing once it leaves the tree; a reused row must be recorded again. */
         var commands = IntArray(0); val texts = SparseArray<Layout>(); val images = SparseArray<Bitmap>(); val children = ArrayList<Layer>()
@@ -283,7 +283,11 @@ class ComposeView(context: Context) : ViewGroup(context) {
                 n.pivotX = f(i + 11); n.pivotY = f(i + 12); n.alpha = f(i + 13); n.elevation = f(i + 15)
                 val clip = f(i + 14)
                 n.clipToBounds = clip == 0f
-                if (clip <= -2f) {     // a scroll container: room for shadows across the scroll axis
+                if (clip == -4f) {     // clipped to part of the layer: a carousel item's mask
+                    side.set(f(i + 16).toInt(), f(i + 17).toInt(), f(i + 18).toInt(), f(i + 19).toInt()); n.setClipRect(side)
+                    l.partClip = true
+                } else if (l.partClip) { n.setClipRect(null); l.partClip = false }
+                if (clip == -2f || clip == -3f) {     // a scroll container: room for shadows across the scroll axis
                     val o = Math.round(30 * resources.displayMetrics.density); val ox = if (clip == -2f) o else 0; val oy = o - ox
                     side.set(-ox, -oy, ww + ox, hh + oy); n.setClipRect(side)
                 }
