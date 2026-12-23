@@ -143,6 +143,32 @@ object Bridge {
         }
         return n
     }
+    /** AndroidPath.op for Swift's Path: fill type and verbs in, fill type and (verb, x, y) lines out; null if Skia can't. */
+    @JvmStatic fun pathOp(a: FloatArray, b: FloatArray, op: Int, tolerance: Float): FloatArray? {
+        fun path(w: FloatArray) = android.graphics.Path().apply {
+            fillType = if (w[0] == 1f) android.graphics.Path.FillType.EVEN_ODD else android.graphics.Path.FillType.WINDING
+            var i = 1
+            while (i < w.size) when (w[i++].toInt()) {
+                0 -> { moveTo(w[i], w[i + 1]); i += 2 }
+                1 -> { lineTo(w[i], w[i + 1]); i += 2 }
+                2 -> { quadTo(w[i], w[i + 1], w[i + 2], w[i + 3]); i += 4 }
+                3 -> { cubicTo(w[i], w[i + 1], w[i + 2], w[i + 3], w[i + 4], w[i + 5]); i += 6 }
+                else -> close()
+            }
+        }
+        val r = android.graphics.Path()
+        if (!r.op(path(a), path(b), android.graphics.Path.Op.values()[op])) return null
+        val even = r.fillType == android.graphics.Path.FillType.EVEN_ODD
+        // (length fraction, x, y); two points at the same length are a move to the next contour.
+        val p = r.approximate(tolerance)
+        val out = FloatArray(1 + p.size)
+        out[0] = if (even) 1f else 0f
+        for (i in 0 until p.size / 3) {
+            out[1 + i * 3] = if (i == 0 || p[i * 3] == p[i * 3 - 3]) 0f else 1f
+            out[2 + i * 3] = p[i * 3 + 1]; out[3 + i * 3] = p[i * 3 + 2]
+        }
+        return out
+    }
     /** Questions about a paragraph; the numbers are Swift's TextQuery. */
     @JvmStatic fun queryText(id: Int, what: Int, a: Int, x: Float): Float {
         val l = layouts[id] ?: return 0f
