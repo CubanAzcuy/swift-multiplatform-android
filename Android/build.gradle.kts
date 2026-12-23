@@ -10,4 +10,7 @@ android {
 dependencies {
     // ViewCompositionStrategy's way to know that a RecyclerView or the like keeps a view.
     api("androidx.customview:customview-poolingcontainer:1.0.0")
+    // Folds and hinges: there is no public API for them in the framework.
+    implementation("androidx.window:window:1.5.1")
+    implementation("androidx.window:window-java:1.5.1")
 }
