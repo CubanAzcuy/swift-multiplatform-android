@@ -205,11 +205,35 @@ object Bridge {
             if (has and 1 != 0) set(ForegroundColorSpan(words.get(o + 3)))
             if (has and 2 != 0) set(BackgroundColorSpan(words.get(o + 4)))
             if (has and 4 != 0) set(AbsoluteSizeSpan(Math.round(sp(Float.fromBits(words.get(o + 5))))))
-            if (has and 8 != 0) set(FaceSpan(Typeface.create(if (words.get(o + 8) != 0) Typeface.MONOSPACE else Typeface.DEFAULT, words.get(o + 6), words.get(o + 7) != 0)))
+            if (has and 8 != 0) set(FaceSpan(typeface(words.get(o + 8), words.get(o + 6), words.get(o + 7) != 0)))
             if (has and 16 != 0) set(UnderlineSpan())
             if (has and 32 != 0) set(StrikethroughSpan())
         }
         return s
+    }
+    /** A face's name or file and variation settings; see FontFaces in Swift. */
+    @JvmStatic private external fun fontFace(code: Int): String?
+    private val faces = SparseArray<Typeface>()
+    private fun typeface(code: Int, weight: Int, italic: Boolean): Typeface {
+        val family = when (code) {
+            0 -> Typeface.DEFAULT; 1 -> Typeface.MONOSPACE; 2 -> Typeface.SERIF
+            else -> faces[code] ?: load(fontFace(code) ?: "").also { faces.put(code, it) }
+        }
+        return Typeface.create(family, weight, italic)
+    }
+    /** A file, a font resource of the app, a file in its assets, or else a family Android knows (cursive, sans-serif-medium). */
+    private fun load(spec: String): Typeface {
+        val (name, settings) = spec.split('\t', limit = 2).let { it[0] to it.getOrElse(1) { "" } }
+        val c = context()
+        fun built(b: Typeface.Builder) = b.apply { if (settings.isNotEmpty()) setFontVariationSettings(settings) }.build()
+        return runCatching {
+            if (name.startsWith("/")) return@runCatching built(Typeface.Builder(name))
+            @Suppress("DiscouragedApi") val res = c.resources.getIdentifier(name.substringBeforeLast('.').lowercase(), "font", c.packageName)
+            if (res != 0) return@runCatching c.resources.getFont(res)
+            listOf(name, "fonts/$name", "$name.ttf", "fonts/$name.ttf", "$name.otf", "fonts/$name.otf").firstNotNullOfOrNull { path ->
+                runCatching { c.assets.open(path).close(); built(Typeface.Builder(c.assets, path)) }.getOrNull()
+            } ?: Typeface.create(name, Typeface.NORMAL)
+        }.getOrNull() ?: Typeface.DEFAULT
     }
     private class FaceSpan(val face: Typeface) : MetricAffectingSpan() {
         override fun updateDrawState(p: TextPaint) { p.typeface = face }
@@ -234,10 +258,10 @@ object Bridge {
         return b.build()
     }
     /** Swift asks for a paragraph; Android shapes and measures it. The result goes back through [text]. */
-    @JvmStatic fun measureText(plain: String, size: Float, weight: Int, italic: Boolean, width: Int, maxLines: Int, ellipsis: Boolean, mono: Boolean, spans: Int, minWidth: Int, letterSpacing: Float, lineHeight: Float, look: Int): Int {
+    @JvmStatic fun measureText(plain: String, size: Float, weight: Int, italic: Boolean, width: Int, maxLines: Int, ellipsis: Boolean, face: Int, spans: Int, minWidth: Int, letterSpacing: Float, lineHeight: Float, look: Int): Int {
         val p = TextPaint(Paint.ANTI_ALIAS_FLAG)
         p.textSize = sp(size)
-        p.typeface = Typeface.create(if (mono) Typeface.MONOSPACE else Typeface.DEFAULT, weight, italic)
+        p.typeface = typeface(face, weight, italic)
         // Letter spacing is a part of the font size; `look` has the rest of the paragraph's style, see paragraphLook in Swift.
         if (letterSpacing != 0f) p.letterSpacing = if (look and 16 != 0) letterSpacing else sp(letterSpacing) / p.textSize
         p.isUnderlineText = look and 32 != 0; p.isStrikeThruText = look and 64 != 0
