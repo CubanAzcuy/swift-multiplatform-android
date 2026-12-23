@@ -1,1 +1,7 @@
-<manifest />
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <!-- Start ComposeStorage and ComposeHttp, in apps whose Swift code links them. -->
+        <provider android:name="dev.metalcompose.storage.StorageStart" android:authorities="${applicationId}.compose-storage" android:exported="false" />
+        <provider android:name="dev.metalcompose.http.HttpStart" android:authorities="${applicationId}.compose-http" android:exported="false" />
+    </application>
+</manifest>
