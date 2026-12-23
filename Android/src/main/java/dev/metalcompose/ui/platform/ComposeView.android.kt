@@ -94,7 +94,13 @@ class ComposeView(context: Context) : ViewGroup(context) {
         return b.asIntBuffer().apply { limit(n) }
     }
 
-    fun host(id: Int, v: View) { val h = ViewHolder(context, v, this); holders.put(id, h); natives.addView(h) }
+    fun host(id: Int, v: View) { val h = ViewHolder(context, v, this, id); h.layoutDirection = layoutDirection; holders.put(id, h); natives.addView(h); h.requestApplyInsets() }
+    fun unhost(id: Int) { val h = holders[id] ?: return; if (h.hasFocus()) h.clearFocus(); holders.remove(id); h.removeAllViews(); natives.removeView(h) }
+    /** The touch that Swift is being told about. */
+    private var touching: MotionEvent? = null
+    fun touchView(id: Int, cancel: Boolean): Boolean { val h = holders[id] ?: return false; return h.touch(touching ?: return false, cancel) }
+    /** A native view took the focus: a Swift text field gives it up. */
+    override fun requestChildFocus(child: View, focused: View) { if (started && Bridge.hasField()) Bridge.clearFocus(); super.requestChildFocus(child, focused) }
     fun swiftWantsFrame() { if (!wanted) { wanted = true; if (!holding) postInvalidateOnAnimation() } }
 
     override fun onMeasure(ws: Int, hs: Int) { setMeasuredDimension(MeasureSpec.getSize(ws), MeasureSpec.getSize(hs)); natives.measure(ws, hs) }
@@ -120,7 +126,7 @@ class ComposeView(context: Context) : ViewGroup(context) {
         if (Build.VERSION.SDK_INT >= 31 && c.fontWeightAdjustment in 1..1000) f = f or 64
         if (android.provider.Settings.System.getInt(context.contentResolver, android.provider.Settings.System.TEXT_SHOW_PASSWORD, 1) != 0) f = f or 256
         if (hasKeyboardAndMouse()) f = f or 128
-        if (!isInTouchMode) f = f or 256
+        if (!isInTouchMode) f = f or 512
         val dialog = resources.getIdentifier("config_prefDialogWidth", "dimen", "android")
         Bridge.writeWindow(w, h, resources.displayMetrics.density, c.fontScale, f, if (dialog != 0) resources.getDimensionPixelSize(dialog) else Math.round(320 * resources.displayMetrics.density))
     }
@@ -257,7 +263,7 @@ class ComposeView(context: Context) : ViewGroup(context) {
             if (wanted && !holding) { postInvalidateOnAnimation() }
         }
         if (returned) { returned = false; for (r in roots) restore(layer(r)) }
-        for (i in 0 until holders.size()) holders.valueAt(i).recordIfNeeded()
+        for (i in 0 until holders.size()) { val h = holders.valueAt(i); if (h.isLayoutRequested && h.width > 0) h.placeAt(h.left, h.top, h.width, h.height); h.recordIfNeeded() }
         for ((i, r) in roots.withIndex()) {
             canvas.drawRenderNode(layer(r).node)
             if (i == 0) drawChild(canvas, natives, drawingTime)      // popups and dialogs are above native views
@@ -345,11 +351,7 @@ class ComposeView(context: Context) : ViewGroup(context) {
             2 -> { val n = w.get(i + 2); val l = layer(w.get(i + 1)); val from = i + 3; l.commands = IntArray(n) { w.get(from + it) }; collect(l); if (!l.queued) { l.queued = true; toRecord += l }; anyRecorded = true; i += 3 + n }
             3 -> {
                 holders[w.get(i + 1)]?.let { h ->
-                    val x = f(i + 2).toInt(); val y = f(i + 3).toInt(); val ww = f(i + 4).toInt(); val hh = f(i + 5).toInt()
-                    if (h.width != ww || h.height != hh) {
-                        h.measure(MeasureSpec.makeMeasureSpec(ww, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(hh, MeasureSpec.EXACTLY))
-                        h.layout(x, y, x + ww, y + hh); h.dirty = true
-                    } else { h.offsetLeftAndRight(x - h.left); h.offsetTopAndBottom(y - h.top) }
+                    h.placeAt(f(i + 2).toInt(), f(i + 3).toInt(), f(i + 4).toInt(), f(i + 5).toInt())
                 }
                 i += 6
             }
@@ -502,7 +504,6 @@ class ComposeView(context: Context) : ViewGroup(context) {
     }
 
     private val motionEventAdapter = MotionEventAdapter()
-    private var native: ViewHolder? = null
     // The focused Swift field, as Android's input method sees it.
     private val imm by lazy { context.getSystemService(InputMethodManager::class.java) }
     // Without the highlight Android would draw over all of it after a key press; what has the focus shows it itself (AndroidComposeView).
@@ -557,12 +558,9 @@ class ComposeView(context: Context) : ViewGroup(context) {
 
     override fun onInterceptTouchEvent(e: MotionEvent) = true
     override fun onTouchEvent(e: MotionEvent): Boolean {
-        if (e.actionMasked == MotionEvent.ACTION_DOWN) {
-            native = null
-            for (i in 0 until holders.size()) { val h = holders.valueAt(i); if (h.isShown && e.x >= h.left && e.x < h.right && e.y >= h.top && e.y < h.bottom && h.width > 0) native = h }
-        }
-        native?.let { h -> val c = MotionEvent.obtain(e); c.offsetLocation(-h.left.toFloat(), -h.top.toFloat()); h.dispatchTouchEvent(c); c.recycle() }
+        touching = e
         if (started) motionEventAdapter.send(e)
+        touching = null
         return true
     }
 }

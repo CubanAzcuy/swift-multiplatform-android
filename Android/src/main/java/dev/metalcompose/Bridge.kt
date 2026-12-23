@@ -149,6 +149,31 @@ object Bridge {
     @JvmStatic fun resource(name: String) = AndroidImageBitmaps.resource(context(), name)
     @JvmStatic external fun imageDecoded(request: Int, id: Int, w: Int, h: Int, look: Int)
 
+    // Embedded views. Swift measures and places them, and hands touches on; see AndroidView.android.swift.
+    @JvmStatic fun activity(): Context = context()
+    @JvmStatic fun addView(id: Int, v: View) { host?.host(id, v) }
+    @JvmStatic fun removeView(id: Int) { host?.unhost(id) }
+    @JvmStatic fun measureView(id: Int, minW: Int, maxW: Int, minH: Int, maxH: Int): Long = host?.holders?.get(id)?.measureFor(minW, maxW, minH, maxH) ?: 0
+    @JvmStatic fun touchView(id: Int, cancel: Boolean): Boolean = host?.touchView(id, cancel) ?: false
+    @JvmStatic fun saveView(id: Int): ByteArray? {
+        val v = host?.holders?.get(id)?.view ?: return null
+        val all = SparseArray<android.os.Parcelable>(); v.saveHierarchyState(all)
+        val p = android.os.Parcel.obtain()
+        // A state that can't be written, with a file or a bitmap in the graphics memory for example, is left out.
+        return try { p.writeSparseArray(all); p.marshall() } catch (e: RuntimeException) { null } finally { p.recycle() }
+    }
+    @JvmStatic fun restoreView(v: View, bytes: ByteArray) {
+        val p = android.os.Parcel.obtain()
+        try { p.unmarshall(bytes, 0, bytes.size); p.setDataPosition(0); @Suppress("DEPRECATION") p.readSparseArray<android.os.Parcelable>(v.context.classLoader)?.let { v.restoreHierarchyState(it) } }
+        catch (e: RuntimeException) { android.util.Log.w("Compose", "Can't restore a view", e) } finally { p.recycle() }
+    }
+    @JvmStatic external fun viewWantsLayout(id: Int)
+    @JvmStatic external fun viewDisallowsIntercept(id: Int, disallow: Boolean)
+    @JvmStatic external fun viewIntoView(id: Int, left: Int, top: Int, right: Int, bottom: Int)
+    /** Before or after the view scrolled. What Compose took, the x in the upper half. */
+    @JvmStatic external fun viewScroll(id: Int, before: Boolean, usedX: Int, usedY: Int, dx: Int, dy: Int): Long
+    @JvmStatic external fun viewFling(id: Int, before: Boolean, consumed: Boolean, vx: Float, vy: Float)
+
     @JvmStatic fun requestFrame() { host?.swiftWantsFrame() }
     @JvmStatic fun watchFrames(on: Boolean) { host?.watchFrames(on) }
     /** Android's times for a frame it has shown, in nanoseconds. */

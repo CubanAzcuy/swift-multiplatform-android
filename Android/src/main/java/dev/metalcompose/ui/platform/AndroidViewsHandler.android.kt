@@ -24,9 +24,18 @@ import android.view.ViewGroup
 
 class NativeViews(context: Context) : ViewGroup(context) {
     init { clipChildren = false }
+    private fun holders() = (0 until childCount).map { getChildAt(it) as ViewHolder }
     override fun dispatchDraw(canvas: Canvas) {}
+    /** The holder has asked for a new drawing already. */
     override fun onDescendantInvalidated(child: View, target: View) {}
-    override fun onMeasure(w: Int, h: Int) = setMeasuredDimension(MeasureSpec.getSize(w), MeasureSpec.getSize(h))
-    override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {}
-    override fun requestLayout() {}
+    /** Swift lays the views out. This is for when Android forces a layout on all views: it clears their flags. */
+    override fun onMeasure(w: Int, h: Int) { setMeasuredDimension(MeasureSpec.getSize(w), MeasureSpec.getSize(h)); for (h in holders()) h.remeasure() }
+    override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) { for (h in holders()) h.layout(h.left, h.top, h.right, h.bottom) }
+    /** Touches come through Swift's pointer input. */
+    override fun dispatchTouchEvent(e: android.view.MotionEvent) = true
+    override fun shouldDelayChildPressedState() = false
+    /** A view wants another size: Swift measures it again. No call to super, or the whole host would be laid out. */
+    override fun requestLayout() {
+        for (h in holders()) if (h.isLayoutRequested) Bridge.viewWantsLayout(h.viewId)
+    }
 }
