@@ -18,6 +18,7 @@
 // insets, lifecycle and saved state; the tree itself is in Swift.
 package dev.metalcompose
 
+import kotlin.math.roundToInt
 import dev.metalcompose.foundation.text.selection.AndroidTextFieldOverlays
 
 import android.content.Context
@@ -262,6 +263,7 @@ class ComposeView(context: Context) : ViewGroup(context) {
             20 -> i += 8 + 2 * c[i + 3]
             21 -> i += 8
             22 -> i += 11
+            23 -> i += 11 + c[i + 10]
             else -> error("command ${c[i]}")
         }
     }
@@ -313,6 +315,7 @@ class ComposeView(context: Context) : ViewGroup(context) {
             }
             4 -> { layers[w.get(i + 1)]?.node?.discardDisplayList(); layers.remove(w.get(i + 1)); i += 2 }
             5 -> { Bridge.layouts.remove(w.get(i + 1)); Bridge.tops.delete(w.get(i + 1)); i += 2 }
+            7 -> { Bridge.pictures.remove(w.get(i + 1)); i += 2 }
             6 -> { val from = i + 2; roots = IntArray(w.get(i + 1)) { w.get(from + it) }; i = from + roots.size }
             else -> error("op $op at $i of $count")
         }
@@ -362,6 +365,24 @@ class ComposeView(context: Context) : ViewGroup(context) {
     private fun record(l0: Layer) {
         val cv = l0.node.beginRecording(); c = l0.commands
         l0.cut?.let { cv.clipPath(it) }
+        play(cv, l0)
+        l0.node.endRecording()
+    }
+    /** Vector images as Compose has them: drawn once into a bitmap of their size, one of only transparency when they have one colour, then tinted. */
+    private fun picture(cv: Canvas, l0: Layer, i: Int) {
+        val outer = c
+        val b = Bridge.pictures[outer[i + 1]] ?: Bitmap.createBitmap(outer[i + 2], outer[i + 3], if (outer[i + 4] != 0) Bitmap.Config.ALPHA_8 else Bitmap.Config.ARGB_8888).also {
+            it.density = Bitmap.DENSITY_NONE
+            c = outer.copyOfRange(i + 11, i + 11 + outer[i + 10]); play(Canvas(it), l0); c = outer
+            it.prepareToDraw(); Bridge.pictures.put(outer[i + 1], it)
+        }
+        val x = g(i + 5); val y = g(i + 6)
+        picturePaint.alpha = (g(i + 7) * 255).roundToInt()
+        picturePaint.colorFilter = if (outer[i + 8] != 0) android.graphics.BlendModeColorFilter(outer[i + 9], android.graphics.BlendMode.SRC_IN) else null
+        cv.drawBitmap(b, x, y, picturePaint)
+    }
+    private val picturePaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    private fun play(cv: Canvas, l0: Layer) {
         var i = 0
         while (i < c.size) when (val op = c[i]) {
             10 -> {
@@ -413,9 +434,9 @@ class ComposeView(context: Context) : ViewGroup(context) {
                 paint.shader = null; i += 11
             }
             19 -> { cv.saveLayerAlpha(null, (g(i + 1) * 255).toInt()); i += 2 }
+            23 -> { picture(cv, l0, i); i += 11 + c[i + 10] }
             else -> error("command $op at $i")
         }
-        l0.node.endRecording()
     }
 
     private val motionEventAdapter = MotionEventAdapter()

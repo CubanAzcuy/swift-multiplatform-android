@@ -39,6 +39,7 @@ object Bridge {
     var host: ComposeView? = null
     val text: ByteBuffer = ByteBuffer.allocateDirect(64 * 1024).order(ByteOrder.nativeOrder())
     internal val words = text.asIntBuffer()
+    val pictures = SparseArray<android.graphics.Bitmap>()
     val layouts = SparseArray<Layout>()
     private var nextText = 1
 
