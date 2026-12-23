@@ -322,10 +322,11 @@ class ComposeView(context: Context) : ViewGroup(context) {
     }
     private val toRecord = ArrayList<Layer>()
     private val side = Rect()
+    private val eight = FloatArray(8)
     /** A rectangle with four radii from the list; a negative one cuts the corner off. */
     private fun corners(ww: Float, hh: Float, at: Int): Path {
         val a = f(at); val b = f(at + 1); val d = f(at + 2); val e = f(at + 3); val p = Path()
-        if (minOf(a, b, d, e) >= 0) { p.addRoundRect(0f, 0f, ww, hh, floatArrayOf(a, a, b, b, d, d, e, e), Path.Direction.CW); return p }
+        if (minOf(a, b, d, e) >= 0) { p.addRoundRect(0f, 0f, ww, hh, floatArrayOf(a, a, b, b, d, d, e, e), Path.Direction.CCW); return p }
         p.moveTo(0f, -a); p.lineTo(-a, 0f); p.lineTo(ww + b, 0f); p.lineTo(ww, -b); p.lineTo(ww, hh + d); p.lineTo(ww + d, hh); p.lineTo(-e, hh); p.lineTo(0f, hh + e); p.close()
         return p
     }
@@ -338,6 +339,10 @@ class ComposeView(context: Context) : ViewGroup(context) {
             1 -> { path.lineTo(g(i + 1), g(i + 2)); i += 3 }
             2 -> { path.quadTo(g(i + 1), g(i + 2), g(i + 3), g(i + 4)); i += 5 }
             3 -> { path.cubicTo(g(i + 1), g(i + 2), g(i + 3), g(i + 4), g(i + 5), g(i + 6)); i += 7 }
+            5 -> {
+                for (k in 0 until 4) { eight[2 * k] = g(i + 5 + k); eight[2 * k + 1] = eight[2 * k] }
+                path.addRoundRect(g(i + 1), g(i + 2), g(i + 3), g(i + 4), eight, Path.Direction.CCW); i += 9
+            }
             else -> { path.close(); i += 1 }
         }
         return end
