@@ -59,8 +59,6 @@ private class HandleView(private val host: ComposeView, private val kind: Int) :
         type = WindowManager.LayoutParams.TYPE_APPLICATION_PANEL
         width = target; height = target; format = PixelFormat.TRANSLUCENT; title = "Pop-Up Window"
     }
-    init { if (Build.VERSION.SDK_INT >= 29) systemGestureExclusionRects = listOf(Rect(0, 0, target, target)) }
-
     /** [x], [y]: the bottom of the cursor or of the selection's end, in the host view. */
     fun show(x: Int, y: Int, isLeft: Boolean, color: Int) {
         host.getLocationInWindow(at)
@@ -73,6 +71,9 @@ private class HandleView(private val host: ComposeView, private val kind: Int) :
             params.flags = params.flags and WindowManager.LayoutParams.FLAG_SECURE.inv() or secure
             windows.addView(this, params)
         }
+        // A handle at the end of a field is where the Back swipe starts. Told again with every place, as PopupLayout does: what a
+        // view says before it is in its window may not reach the system.
+        if (Build.VERSION.SDK_INT >= 29 && isAttachedToWindow) systemGestureExclusionRects = listOf(Rect(0, 0, target, target))
     }
     fun hide() { if (isAttachedToWindow) windows.removeViewImmediate(this) }
 
