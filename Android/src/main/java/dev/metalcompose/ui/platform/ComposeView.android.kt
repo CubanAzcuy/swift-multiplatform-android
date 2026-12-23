@@ -578,7 +578,9 @@ class ComposeView(context: Context) : ViewGroup(context) {
         }
     }
 
-    private val motionEventAdapter = MotionEventAdapter()
+    private val motionEventAdapter = MotionEventAdapter().apply {
+        if (Build.VERSION.SDK_INT >= 34) handwritingSlop = android.view.ViewConfiguration.get(context).scaledHandwritingSlop.toFloat()
+    }
     // The focused Swift field, as Android's input method sees it.
     private val imm by lazy { context.getSystemService(InputMethodManager::class.java) }
     // Without the highlight Android would draw over all of it after a key press; what has the focus shows it itself (AndroidComposeView).
@@ -620,6 +622,8 @@ class ComposeView(context: Context) : ViewGroup(context) {
             7 -> performHapticFeedback(feedbackConstantOrFallback(a))
             8 -> imm.hideSoftInputFromWindow(windowToken, 0)
             in 10..16 -> autofillManager.call(what, a, b, c, d)
+            // Sent after a frame, when the field's input connection is there.
+            17 -> if (Build.VERSION.SDK_INT >= 34) postOnAnimation { imm.startStylusHandwriting(this) }
             9 -> (context as? android.app.Activity)?.window?.let {        // dark icons in the system bars, for a light app
                 if (Build.VERSION.SDK_INT >= 30) it.insetsController?.setSystemBarsAppearance(if (a != 0) LIGHT_BARS else 0, LIGHT_BARS)
                 else @Suppress("DEPRECATION") { val f = SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR; val v = it.decorView; v.systemUiVisibility = if (a != 0) v.systemUiVisibility or f else v.systemUiVisibility and f.inv() }

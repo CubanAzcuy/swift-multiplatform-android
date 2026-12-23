@@ -23,6 +23,8 @@ import android.view.MotionEvent.*
 
 /** Turns a MotionEvent into Swift's pointers. Ids are never used twice, as in Compose, so a new finger isn't taken for an old one. */
 internal class MotionEventAdapter {
+    /** Pixels a stylus may move before it is writing; 0 where Android can't take handwriting. */
+    var handwritingSlop = 0f
     private var nextId = 0
     private val ids = SparseIntArray()
     private var previousToolType = -1
@@ -45,6 +47,7 @@ internal class MotionEventAdapter {
             w.put(o + 3, e.getPressure(i).toRawBits()); w.put(o + 4, e.getToolType(i))
         }
         w.put(e.pointerCount * 5, e.buttonState); w.put(e.pointerCount * 5 + 1, e.metaState)
+        w.put(e.pointerCount * 5 + 2, java.lang.Float.floatToRawIntBits(handwritingSlop))
         val changed = composeId(e.getPointerId(e.actionIndex))
         if (action == 3) ids.clear()
         removeStaleIds(e)
