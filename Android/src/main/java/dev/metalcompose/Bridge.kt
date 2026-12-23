@@ -44,10 +44,23 @@ object Bridge {
     private val views = SparseArray<ComposeView>()
     private var lastView = 0
     fun nextViewNumber() = ++lastView
+    /**
+     * Tells Swift where the app keeps its databases and what stays out of backups, in the environment variables
+     * COMPOSE_DATABASE_DIR and COMPOSE_NOBACKUP_DIR. Every ComposeView does; code that opens a database without one
+     * (a worker, a service) calls it first.
+     */
+    fun folders(context: android.content.Context) {
+        if (foldersSet) return
+        val app = context.applicationContext
+        app.getDatabasePath("user.sqlite").parentFile?.let { android.system.Os.setenv("COMPOSE_DATABASE_DIR", it.path, true) }
+        android.system.Os.setenv("COMPOSE_NOBACKUP_DIR", app.noBackupFilesDir.path, true)
+        foldersSet = true
+    }
+    private var foldersSet = false
     fun select(v: ComposeView?) {
         if (host === v) return
         host = v
-        if (v != null) app = v.context.applicationContext
+        if (v != null) { app = v.context.applicationContext; folders(v.context) }
         current(v?.number ?: 0)
     }
     /** Makes [v] the view of the calls in [block]: every entry from Android goes through this. */
