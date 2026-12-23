@@ -257,7 +257,7 @@ class ComposeView(context: Context) : ViewGroup(context) {
             13 -> { l.texts.put(c[i + 1], Bridge.layouts[c[i + 1]] ?: error("no text ${c[i + 1]}")); i += 5 }
             14 -> i += 12
             15 -> i += 1
-            17 -> i += 6 + c[i + 5]
+            17 -> i += 8 + c[i + 7]
             18 -> i += 3 + c[i + 2]
             19 -> i += 2
             20 -> i += 8 + 2 * c[i + 3]
@@ -422,9 +422,9 @@ class ComposeView(context: Context) : ViewGroup(context) {
                 paint.color = c[i + 1]; val s = g(i + 2)
                 paint.style = if (s >= 0) Paint.Style.STROKE else Paint.Style.FILL; if (s >= 0) paint.strokeWidth = s
                 paint.strokeCap = when (c[i + 4]) { 1 -> Paint.Cap.ROUND; 2 -> Paint.Cap.SQUARE; else -> Paint.Cap.BUTT }
-                val even = c[i + 3] != 0; i = readPath(i + 5)
+                val even = c[i + 3] != 0; val x = g(i + 5); val y = g(i + 6); i = readPath(i + 7)
                 path.fillType = if (even) Path.FillType.EVEN_ODD else Path.FillType.WINDING
-                cv.drawPath(path, paint); paint.shader = null
+                cv.translate(x, y); cv.drawPath(path, paint); cv.translate(-x, -y); paint.shader = null
             }
             18 -> { val diff = c[i + 1] != 0; i = readPath(i + 2); cv.save(); if (diff) cv.clipOutPath(path) else cv.clipPath(path) }
             20 -> { paint.shader = gradient(i); i += 8 + 2 * c[i + 3] }
