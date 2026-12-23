@@ -120,6 +120,7 @@ class ComposeView(context: Context) : ViewGroup(context) {
         if (Build.VERSION.SDK_INT >= 31 && c.fontWeightAdjustment in 1..1000) f = f or 64
         if (android.provider.Settings.System.getInt(context.contentResolver, android.provider.Settings.System.TEXT_SHOW_PASSWORD, 1) != 0) f = f or 256
         if (hasKeyboardAndMouse()) f = f or 128
+        if (!isInTouchMode) f = f or 256
         val dialog = resources.getIdentifier("config_prefDialogWidth", "dimen", "android")
         Bridge.writeWindow(w, h, resources.displayMetrics.density, c.fontScale, f, if (dialog != 0) resources.getDimensionPixelSize(dialog) else Math.round(320 * resources.displayMetrics.density))
     }
@@ -140,6 +141,8 @@ class ComposeView(context: Context) : ViewGroup(context) {
         }
         return keyboard && mouse
     }
+    /** Compose's InputModeManager follows this. */
+    private val touchMode = android.view.ViewTreeObserver.OnTouchModeChangeListener { sendWindow() }
     private fun sendWindow(w: Int = width, h: Int = height) { if (started && w > 0 && h > 0) { writeWindow(w, h); Bridge.update() } }
     override fun onConfigurationChanged(c: android.content.res.Configuration) { super.onConfigurationChanged(c); sendWindow() }
     override fun onWindowFocusChanged(has: Boolean) { super.onWindowFocusChanged(has); sendWindow() }
@@ -253,7 +256,7 @@ class ComposeView(context: Context) : ViewGroup(context) {
     /** Android throws away every RenderNode's drawing while the window is hidden, and Swift has nothing new to send on return. */
     private var returned = false
     override fun onWindowVisibilityChanged(visibility: Int) { super.onWindowVisibilityChanged(visibility); if (visibility == VISIBLE) { returned = true; invalidate() } }
-    override fun onAttachedToWindow() { super.onAttachedToWindow(); returned = true; inputManager.registerInputDeviceListener(inputDevices, null); sendWindow(); invalidate() }
+    override fun onAttachedToWindow() { super.onAttachedToWindow(); returned = true; inputManager.registerInputDeviceListener(inputDevices, null); viewTreeObserver.addOnTouchModeChangeListener(touchMode); if (!hasFocus()) requestFocus(); sendWindow(); invalidate() }
     override fun onVisibilityAggregated(isVisible: Boolean) { super.onVisibilityAggregated(isVisible); if (isVisible) { returned = true; invalidate() } }
 
     /** The content's layer, then one for each open popup or dialog. */
@@ -496,7 +499,7 @@ class ComposeView(context: Context) : ViewGroup(context) {
     internal val textOverlays = AndroidTextFieldOverlays(this)
     /** As Compose's DisposeOnDetachedFromWindow: the content ends with the window, and starts again if the view comes back. */
     override fun onDetachedFromWindow() {
-        super.onDetachedFromWindow(); textOverlays.hide(); updateBack(false); inputManager.unregisterInputDeviceListener(inputDevices)
+        super.onDetachedFromWindow(); textOverlays.hide(); updateBack(false); inputManager.unregisterInputDeviceListener(inputDevices); viewTreeObserver.removeOnTouchModeChangeListener(touchMode)
         if (!started || Bridge.host !== this) return
         savedState = Bridge.save(); started = false
         Bridge.stop(activity?.isChangingConfigurations == true)
@@ -532,10 +535,14 @@ class ComposeView(context: Context) : ViewGroup(context) {
     }
     private val keysDown = HashSet<Int>()
     override fun onKeyDown(code: Int, e: KeyEvent): Boolean {
-        if (!Bridge.key(code, e.metaState, e.unicodeChar and android.view.KeyCharacterMap.COMBINING_ACCENT_MASK)) return super.onKeyDown(code, e)
+        if (!Bridge.key(code, e.metaState, e.unicodeChar and android.view.KeyCharacterMap.COMBINING_ACCENT_MASK, true)) return super.onKeyDown(code, e)
         keysDown += code; return true
     }
-    override fun onKeyUp(code: Int, e: KeyEvent) = keysDown.remove(code) || super.onKeyUp(code, e)
+    override fun onKeyUp(code: Int, e: KeyEvent): Boolean {
+        // A click happens here; what was taken on the way down is taken on the way up too.
+        val used = started && Bridge.key(code, e.metaState, 0, false)
+        return keysDown.remove(code) || used || super.onKeyUp(code, e)
+    }
 
     override fun onInterceptTouchEvent(e: MotionEvent) = true
     override fun onTouchEvent(e: MotionEvent): Boolean {
