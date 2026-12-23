@@ -192,8 +192,13 @@ object Bridge {
 
     /** Same span classes as Compose. Swift wrote nine words for each span into [text]. */
     /** Text sizes follow the font size the user chose, by Android's own rule (from Android 14 large text grows less). */
+    /** LocalDensity's font scale for the text being measured, or 0 for the user's setting. */
+    private var textFontScale = 0f
+    private val scaledMetrics = android.util.DisplayMetrics()
+    @Suppress("DEPRECATION")
     private fun sp(px: Float): Float {
-        val m = host?.resources?.displayMetrics ?: return px
+        var m = host?.resources?.displayMetrics ?: return px
+        if (textFontScale > 0f) { scaledMetrics.setTo(m); scaledMetrics.scaledDensity = m.density * textFontScale; m = scaledMetrics }
         @Suppress("DEPRECATION") return if (m.scaledDensity == m.density) px else android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_SP, px / m.density, m)
     }
     private fun styled(plain: String, count: Int): SpannableString {
@@ -258,7 +263,8 @@ object Bridge {
         return b.build()
     }
     /** Swift asks for a paragraph; Android shapes and measures it. The result goes back through [text]. */
-    @JvmStatic fun measureText(plain: String, size: Float, weight: Int, italic: Boolean, width: Int, maxLines: Int, ellipsis: Boolean, face: Int, spans: Int, minWidth: Int, letterSpacing: Float, lineHeight: Float, look: Int): Int {
+    @JvmStatic fun measureText(plain: String, size: Float, weight: Int, italic: Boolean, width: Int, maxLines: Int, ellipsis: Boolean, face: Int, spans: Int, minWidth: Int, letterSpacing: Float, lineHeight: Float, look: Int, fontScale: Float): Int {
+        textFontScale = fontScale
         val p = TextPaint(Paint.ANTI_ALIAS_FLAG)
         p.textSize = sp(size)
         p.typeface = typeface(face, weight, italic)
