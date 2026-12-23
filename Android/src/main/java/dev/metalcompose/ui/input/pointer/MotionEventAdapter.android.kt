@@ -44,6 +44,8 @@ internal class MotionEventAdapter {
             w.put(o, composeId(e.getPointerId(i))); w.put(o + 1, e.getX(i).toRawBits()); w.put(o + 2, e.getY(i).toRawBits())
             w.put(o + 3, e.getPressure(i).toRawBits()); w.put(o + 4, e.getToolType(i))
         }
+        // Shift and the mouse's buttons, after the fingers: text selection reads them.
+        w.put(e.pointerCount * 5, e.metaState); w.put(e.pointerCount * 5 + 1, e.buttonState)
         val changed = composeId(e.getPointerId(e.actionIndex))
         if (action == 3) ids.clear()
         removeStaleIds(e)
