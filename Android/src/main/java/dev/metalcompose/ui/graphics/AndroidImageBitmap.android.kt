@@ -76,7 +76,7 @@ internal object AndroidImageBitmaps {
 
     private fun Int.toBitmapConfig() = when (this) { 1 -> Bitmap.Config.ALPHA_8; 2 -> Bitmap.Config.RGB_565; 3 -> Bitmap.Config.RGBA_F16; else -> Bitmap.Config.ARGB_8888 }
 
-    fun decode(c: Context, request: Int, bytes: ByteArray?, uri: String?, most: Int) {
+    fun decode(c: Context, request: Int, bytes: ByteArray?, uri: String?, width: Int, height: Int, fit: Int) {
         decoding.execute {
             val b = runCatching {
                 val source = when {
@@ -87,8 +87,17 @@ internal object AndroidImageBitmaps {
                 }
                 ImageDecoder.decodeBitmap(source) { d, info, _ ->
                     d.allocator = ImageDecoder.ALLOCATOR_SOFTWARE       // readable, and drawable into another bitmap
-                    val long = maxOf(info.size.width, info.size.height)
-                    if (most in 1 until long) d.setTargetSize(maxOf(1, info.size.width * most / long), maxOf(1, info.size.height * most / long))
+                    val w = info.size.width; val h = info.size.height
+                    // `fit` 0: `width` is the most the long side may have. 1: inside the box, 2: covering it, 3: exactly the box.
+                    val x = if (width > 0) width.toDouble() / w else null; val y = if (height > 0) height.toDouble() / h else null
+                    val scale = when {
+                        fit == 0 -> if (width > 0) width.toDouble() / maxOf(w, h) else 1.0
+                        x == null || y == null -> x ?: y ?: 1.0
+                        fit == 2 -> maxOf(x, y)
+                        else -> minOf(x, y)
+                    }
+                    if (fit == 3 && x != null && y != null) d.setTargetSize(width, height)
+                    else if (scale < 1) d.setTargetSize(maxOf(1, Math.round(w * scale).toInt()), maxOf(1, Math.round(h * scale).toInt()))
                 }.also { it.prepareToDraw() }
             }.onFailure { android.util.Log.w("Compose", "Can't decode ${uri ?: "a picture of ${bytes?.size} bytes"}", it) }.getOrNull()
             main.post { if (b == null) Bridge.imageDecoded(request, 0, 0, 0, 0) else Bridge.imageDecoded(request, keep(b), b.width, b.height, look(b)) }
