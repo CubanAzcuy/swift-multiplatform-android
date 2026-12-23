@@ -133,6 +133,8 @@ object Bridge {
     @JvmStatic external fun rippleChanged(id: Int)
     /** `what`: 0 press, 1 release, 2 the ripple is gone. */
     @JvmStatic fun ripple(what: Int, id: Int, x: Float, y: Float, w: Int, h: Int, radius: Int, color: Int, bounded: Boolean) { host?.ripples?.change(what, id, x, y, w, h, radius, color, bounded) }
+    /** The edge effects of a scroll container; the numbers are Swift's EdgeCall. */
+    @JvmStatic fun edge(id: Int, what: Int, side: Int, a: Float, b: Float): Float = host?.let { dev.metalcompose.foundation.OverscrollEffects.change(it.context, id, what, side, a, b) } ?: 0f
     @JvmStatic fun clipboard(set: String?): String? {
         val m = host?.context?.getSystemService(android.content.ClipboardManager::class.java) ?: return null
         if (set != null) { m.setPrimaryClip(android.content.ClipData.newPlainText("plain text", set)); return null }
