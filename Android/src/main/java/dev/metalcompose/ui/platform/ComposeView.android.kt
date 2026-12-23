@@ -181,8 +181,9 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
         if (hasKeyboardAndMouse()) f = f or 128
         if (!isInTouchMode) f = f or 512
         val dialog = resources.getIdentifier("config_prefDialogWidth", "dimen", "android")
-        Bridge.writeWindow(w, h, resources.displayMetrics.density, c.fontScale, f, if (dialog != 0) resources.getDimensionPixelSize(dialog) else Math.round(320 * resources.displayMetrics.density))
+        Bridge.writeWindow(w, h, resources.displayMetrics.density, c.fontScale, f, if (dialog != 0) resources.getDimensionPixelSize(dialog) else Math.round(320 * resources.displayMetrics.density), folds.words())
     }
+    private val folds = dev.metalcompose.window.FoldingFeatures(this) { sendWindow() }
     private val inputManager get() = context.getSystemService(android.hardware.input.InputManager::class.java)
     private val inputDevices = object : android.hardware.input.InputManager.InputDeviceListener {
         override fun onInputDeviceAdded(id: Int) = sendWindow()
@@ -336,6 +337,7 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
     override fun onWindowVisibilityChanged(visibility: Int) { super.onWindowVisibilityChanged(visibility); if (visibility == VISIBLE) { returned = true; invalidate() } }
     override fun onAttachedToWindow() {
         super.onAttachedToWindow(); returned = true; inputManager.registerInputDeviceListener(inputDevices, null); viewTreeObserver.addOnTouchModeChangeListener(touchMode)
+        activity?.let { folds.start(it) }
         if (rootView.findFocus() == null) requestFocus()       // the first view in the window; a second one doesn't take it away
         if (hasWindowFocus() && lifecycle < 3) lifecycle = 3
         if (!started) requestLayout()
@@ -649,7 +651,7 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
     override fun autofill(values: SparseArray<android.view.autofill.AutofillValue>) { mine { autofillManager?.performAutofill(values) } }
     /** As Compose's default ViewCompositionStrategy: the content ends with the window, unless a pooling container keeps the view. */
     override fun onDetachedFromWindow() {
-        super.onDetachedFromWindow(); textOverlays.hide(); if (started) mine { Bridge.backCancelled() }; updateBack(false); inputManager.unregisterInputDeviceListener(inputDevices); viewTreeObserver.removeOnTouchModeChangeListener(touchMode)
+        super.onDetachedFromWindow(); folds.stop(); textOverlays.hide(); if (started) mine { Bridge.backCancelled() }; updateBack(false); inputManager.unregisterInputDeviceListener(inputDevices); viewTreeObserver.removeOnTouchModeChangeListener(touchMode)
         if (!isWithinPoolingContainer) end()
     }
     private fun end() {

@@ -30,7 +30,7 @@ class CorePermissionsPlugin : AndroidCapabilityPlugin {
             private val multiple = ActivityResultContracts.RequestMultiplePermissions()
             private fun prefs(context: Context) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             override fun createIntent(context: Context, input: String): Intent {
-                prefs(context).edit().putBoolean(input, true).putString(PENDING, input).apply()
+                prefs(context).edit().putString(PENDING, input).apply()
                 return multiple.createIntent(context, permissions(input))
             }
             override fun getSynchronousResult(context: Context, input: String): SynchronousResult<String>? =
@@ -83,9 +83,14 @@ class CorePermissionsPlugin : AndroidCapabilityPlugin {
         }
         if (permissions.none { declared(context, it) }) return "unavailable"
         val activity = CurrentActivityTracker.activity
-        if (activity != null && permissions.any { activity.shouldShowRequestPermissionRationale(it) }) return "shouldShowRationale"
-        val asked = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(name, false)
-        return if (asked) "permanentlyDenied" else "denied"
+        // Android wants a reason after the first real no, and stops wanting one after the last. A question that was only
+        // closed is neither, so a missing reason counts as final only when there was one before.
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        if (activity != null && permissions.any { activity.shouldShowRequestPermissionRationale(it) }) {
+            prefs.edit().putBoolean("refused.$name", true).apply()
+            return "shouldShowRationale"
+        }
+        return if (prefs.getBoolean("refused.$name", false)) "permanentlyDenied" else "denied"
     }
 
     private companion object {
