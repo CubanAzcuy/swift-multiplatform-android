@@ -217,6 +217,7 @@ object Bridge {
     // Swift's ImageBitmap; these come from any thread.
     private var app: Context? = null
     private fun context() = host?.context ?: app!!
+    @JvmStatic fun contextMenuColors(): String = dev.metalcompose.foundation.contextmenu.computeContextMenuColors(context())
     /** A label by its name in the string resources; null when there is none. */
     @JvmStatic fun string(name: String): String? {
         // "android:copy" is one of the system's own.
