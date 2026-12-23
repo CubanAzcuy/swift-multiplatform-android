@@ -25,6 +25,10 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Parcelable
 import android.os.SystemClock
+import android.text.SpannableString
+import android.text.Spanned
+import android.text.style.ClickableSpan
+import android.text.style.URLSpan
 import android.util.SparseArray
 import android.view.MotionEvent
 import android.view.View
@@ -37,6 +41,7 @@ import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
+import kotlin.math.sign
 
 private const val InvalidId = Int.MIN_VALUE
 private const val Undefined = -1
@@ -52,6 +57,7 @@ private enum class Role { Button, Checkbox, Switch, RadioButton, Tab, Image, Dro
 /** Same numbers as SemanticsBit in Swift. */
 private const val Click = 1; private const val LongClick = 2; private const val Expand = 4; private const val Collapse = 8; private const val Dismiss = 16
 private const val ImeEnter = 1024; private const val Copy = 2048; private const val Cut = 4096; private const val Paste = 8192
+private const val PageUp = 16384; private const val PageDown = 32768; private const val PageLeft = 65536; private const val PageRight = 131072
 private const val SetText = 32; private const val SetProgress = 64; private const val ScrollBy = 128; private const val SetSelection = 256; private const val RequestFocus = 512
 
 // TODO: Compose ships these translated (ui/res/values-*/strings.xml).
@@ -68,6 +74,9 @@ private data class AxisRange(val value: Float, val maxValue: Float, val reverseS
 }
 private data class Progress(val current: Float, val start: Float, val end: Float, val steps: Int) { val indeterminate get() = start == 0f && end == 0f }
 
+/** A link in a text: a URL, or one that Swift handles. */
+private data class Link(val start: Int, val end: Int, val url: String?)
+
 /** SemanticsNode of the unmerged tree. */
 private class Node(val id: Int, val parent: Node?) {
     var isFake = false; var order = 0
@@ -81,6 +90,8 @@ private class Node(val id: Int, val parent: Node?) {
     var selectionStart = -1; var selectionEnd = -1; var layout = -1; var nativeView = -1
     var contentDescription: String? = null; var text: String? = null; var stateDescription: String? = null; var paneTitle: String? = null
     var testTag: String? = null; var error: String? = null; var editableText: String? = null
+    var testTagAsResourceId = false; var accessibilityClassName: String? = null
+    var links: List<Link> = emptyList()
     var actions = 0; val labels = SparseArray<String>(); var customActions: List<String> = emptyList()
     var children: List<Node> = emptyList()
 
@@ -120,7 +131,7 @@ private class Node(val id: Int, val parent: Node?) {
     }
     /** Everything that is compared by value when deciding whether something changed. */
     fun rest(): List<Any?> = listOf(merging, clearing, heading, disabled, password, hidden, selectableGroup, role, live, traversalIndex, isTraversalGroup,
-        collection?.toList(), item?.toList(), testTag, text, focused < 0, actions, (0 until labels.size()).map { labels.valueAt(it) }, customActions.toSet(), error == null, stateDescription == null)
+        collection?.toList(), item?.toList(), testTag, text, focused < 0, actions, (0 until labels.size()).map { labels.valueAt(it) }, customActions.toSet(), error == null, stateDescription == null, accessibilityClassName, links)
 }
 
 internal class AndroidComposeViewAccessibilityDelegateCompat(private val view: ComposeView) : AccessibilityNodeProvider() {
@@ -192,16 +203,17 @@ internal class AndroidComposeViewAccessibilityDelegateCompat(private val view: C
         private fun node(): Node {
             val id = n(); val x = Node(id, all[n()]); all[id] = x; x.parent?.let { kids.getOrPut(it.id) { ArrayList() } += x }
             val f = n(); fun bit(v: Int) = f and v != 0
-            x.merging = bit(1); x.clearing = bit(2); x.hasShape = bit(4); x.heading = bit(8); x.disabled = bit(16); x.password = bit(32); x.hidden = bit(64); x.selectableGroup = bit(128); x.important = bit(256)
+            x.merging = bit(1); x.clearing = bit(2); x.hasShape = bit(4); x.heading = bit(8); x.disabled = bit(16); x.password = bit(32); x.hidden = bit(64); x.selectableGroup = bit(128); x.important = bit(256); x.testTagAsResourceId = bit(512)
             r(x.touch); r(x.unclipped); r(x.visible); r(x.whole)
             x.role = n().let { if (it < 0) null else Role.entries[it] }; x.toggle = n(); x.selected = n(); x.focused = n(); x.live = n(); x.traversalIndex = f(); x.isTraversalGroup = b()
             val hasProgress = b(); val p = Progress(f(), f(), f(), n()); if (hasProgress) x.progress = p
             val hasCollection = b(); val c = intArrayOf(n(), n()); if (hasCollection) x.collection = c
             val hasItem = b(); val it = intArrayOf(n(), n(), n(), n()); if (hasItem) x.item = it
             x.horizontal = axis(); x.vertical = axis(); x.viewport = f(); x.selectionStart = n(); x.selectionEnd = n(); x.layout = n(); x.nativeView = n()
-            x.contentDescription = s(); x.text = s(); x.stateDescription = s(); x.paneTitle = s(); x.testTag = s(); x.error = s(); x.editableText = s()
-            x.actions = n(); for (k in 0 until 14) if (x.actions and (1 shl k) != 0) s()?.let { l -> x.labels.put(1 shl k, l) }
+            x.contentDescription = s(); x.text = s(); x.stateDescription = s(); x.paneTitle = s(); x.testTag = s(); x.error = s(); x.editableText = s(); x.accessibilityClassName = s()
+            x.actions = n(); for (k in 0 until 18) if (x.actions and (1 shl k) != 0) s()?.let { l -> x.labels.put(1 shl k, l) }
             x.customActions = List(n()) { s() ?: "" }
+            x.links = List(n()) { Link(n(), n(), s()) }
             return x
         }
         /** SemanticsNode.emitFakeNodes: the role, and the description, of a merging node become children of their own. */
@@ -330,7 +342,8 @@ internal class AndroidComposeViewAccessibilityDelegateCompat(private val view: C
         }
         if (id == accessibilityFocused) { info.isAccessibilityFocused = true; info.addAction(AccessibilityAction.ACTION_CLEAR_ACCESSIBILITY_FOCUS) }
         else info.addAction(AccessibilityAction.ACTION_ACCESSIBILITY_FOCUS)
-        info.text = n.infoText
+        info.text = linked(n)
+        if (n.testTagAsResourceId) info.viewIdResourceName = n.testTag
         n.error?.let { info.isContentInvalid = true; info.error = it }
         if (Build.VERSION.SDK_INT >= 30) info.stateDescription = n.stateText
         info.isCheckable = n.isCheckable
@@ -385,6 +398,13 @@ internal class AndroidComposeViewAccessibilityDelegateCompat(private val view: C
             if (x.canScrollForward()) { info.addAction(AccessibilityAction.ACTION_SCROLL_FORWARD); info.addAction(if (!across) AccessibilityAction.ACTION_SCROLL_DOWN else if (rtl) AccessibilityAction.ACTION_SCROLL_LEFT else AccessibilityAction.ACTION_SCROLL_RIGHT) }
             if (x.canScrollBackward()) { info.addAction(AccessibilityAction.ACTION_SCROLL_BACKWARD); info.addAction(if (!across) AccessibilityAction.ACTION_SCROLL_UP else if (rtl) AccessibilityAction.ACTION_SCROLL_RIGHT else AccessibilityAction.ACTION_SCROLL_LEFT) }
         }
+        // Api29Impl.addPageActions; a carousel doesn't offer them.
+        if (Build.VERSION.SDK_INT >= 29 && n.enabled && role != Role.Carousel) {
+            if (n.has(PageUp)) info.add(android.R.id.accessibilityActionPageUp, n.labels[PageUp])
+            if (n.has(PageDown)) info.add(android.R.id.accessibilityActionPageDown, n.labels[PageDown])
+            if (n.has(PageLeft)) info.add(android.R.id.accessibilityActionPageLeft, n.labels[PageLeft])
+            if (n.has(PageRight)) info.add(android.R.id.accessibilityActionPageRight, n.labels[PageRight])
+        }
         info.paneTitle = n.paneTitle
         if (n.enabled) {
             if (n.has(Expand)) info.add(AccessibilityNodeInfo.ACTION_EXPAND, n.labels[Expand])
@@ -396,6 +416,20 @@ internal class AndroidComposeViewAccessibilityDelegateCompat(private val view: C
         info.isScreenReaderFocusable = n.isScreenReaderFocusable
         before[id]?.let { b -> val h = holderOf(b); if (h != null) info.setTraversalBefore(h) else info.setTraversalBefore(view, b) }
         after[id]?.let { a -> holderOf(a)?.let { info.setTraversalAfter(it) } }
+        n.accessibilityClassName?.let { info.className = it }
+    }
+    private fun linked(n: Node): CharSequence? {
+        val text = n.infoText ?: return null
+        if (n.links.isEmpty() || n.editableText != null) return text
+        val out = SpannableString(text)
+        n.links.forEachIndexed { i, l ->
+            if (l.start < 0 || l.end > text.length || l.start >= l.end) return@forEachIndexed
+            val span = l.url?.let { URLSpan(it) } ?: object : ClickableSpan() {
+                override fun onClick(widget: View) { Bridge.semanticsAction(n.id, 2000 + i, 0f, 0f, null) }
+            }
+            out.setSpan(span, l.start, l.end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
+        return out
     }
     /** A native view's holder is a child of the node before it in the tree (AndroidComposeView.addAndroidView). */
     fun describeHolder(holder: View, info: AccessibilityNodeInfo) {
@@ -506,6 +540,11 @@ internal class AndroidComposeViewAccessibilityDelegateCompat(private val view: C
             AccessibilityNodeInfo.ACTION_EXPAND -> run(Expand)
             AccessibilityNodeInfo.ACTION_COLLAPSE -> run(Collapse)
             AccessibilityNodeInfo.ACTION_DISMISS -> run(Dismiss)
+            android.R.id.accessibilityActionPageUp -> run(PageUp)
+            android.R.id.accessibilityActionPageDown -> run(PageDown)
+            android.R.id.accessibilityActionPageLeft -> run(PageLeft)
+            android.R.id.accessibilityActionPageRight -> run(PageRight)
+            android.R.id.accessibilityActionShowOnScreen -> scrollOntoScreen(n)
             else -> {
                 val label = customIds[n.id]?.entries?.firstOrNull { it.value == action }?.key ?: return false
                 val k = n.customActions.indexOf(label)
@@ -531,16 +570,42 @@ internal class AndroidComposeViewAccessibilityDelegateCompat(private val view: C
             if (left || backward) d = -d
             if (x.reverseScrolling) d = -d
             if (view.layoutDirection == View.LAYOUT_DIRECTION_RTL && (left || right)) d = -d
-            if (x.canScroll(d)) return Bridge.semanticsAction(n.id, ScrollBy, d, 0f, null)
+            if (x.canScroll(d)) return if (n.has(PageLeft) || n.has(PageRight)) run(n, if (d > 0) PageRight else PageLeft)
+                else Bridge.semanticsAction(n.id, ScrollBy, d, 0f, null)
         }
         n.vertical?.let { y ->
             if (!(up || down || forward || backward)) return@let
             var d = if (n.viewport >= 0) n.viewport else n.whole.height().toFloat()
             if (up || backward) d = -d
             if (y.reverseScrolling) d = -d
-            if (y.canScroll(d)) return Bridge.semanticsAction(n.id, ScrollBy, 0f, d, null)
+            if (y.canScroll(d)) return if (n.has(PageUp) || n.has(PageDown)) run(n, if (d > 0) PageDown else PageUp)
+                else Bridge.semanticsAction(n.id, ScrollBy, 0f, d, null)
         }
         return false
+    }
+    private fun run(n: Node, action: Int) = n.has(action) && Bridge.semanticsAction(n.id, action, 0f, 0f, null)
+
+    /** Scrolls each scrolling ancestor the least that shows the whole node. TalkBack asks for this as it moves. */
+    private fun scrollOntoScreen(n: Node): Boolean {
+        var p = n.parent
+        while (p != null && !p.has(ScrollBy)) p = p.parent
+        if (p == null) return view.requestRectangleOnScreen(Rect(n.whole))
+        var done = false; var movedX = 0; var movedY = 0
+        fun delta(a: Int, b: Int) = if (a.sign == b.sign) { if (abs(a) < abs(b)) a else b } else 0
+        while (p != null) {
+            if (p.has(ScrollBy)) {
+                val dx = delta(n.whole.left - movedX - p.whole.left, n.whole.right - movedX - p.whole.right)
+                val dy = delta(n.whole.top - movedY - p.whole.top, n.whole.bottom - movedY - p.whole.bottom)
+                var x = dx; var y = dy
+                if (p.horizontal?.reverseScrolling == true) x = -x
+                if (view.layoutDirection == View.LAYOUT_DIRECTION_RTL) x = -x
+                if (p.vertical?.reverseScrolling == true) y = -y
+                if (x != 0 || y != 0) done = Bridge.semanticsAction(p.id, ScrollBy, x.toFloat(), y.toFloat(), null) || done
+                movedX += dx; movedY += dy
+            }
+            p = p.parent
+        }
+        return done
     }
     // endregion
 
