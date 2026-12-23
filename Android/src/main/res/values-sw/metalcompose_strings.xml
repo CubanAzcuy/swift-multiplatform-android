@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Copyright (C) 2021 The Android Open Source Project
+
+  Licensed under the Apache License, Version 2.0 (the "License");
+  you may not use this file except in compliance with the License.
+  You may obtain a copy of the License at
+
+       http://www.apache.org/licenses/LICENSE-2.0
+
+  Unless required by applicable law or agreed to in writing, software
+  distributed under the License is distributed on an "AS IS" BASIS,
+  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+  See the License for the specific language governing permissions and
+  limitations under the License.
+-->
+<!-- Modified for MetalCompose: the labels it uses, taken from Compose's ui and material3 resources. -->
+<resources>
+    <string name="close_drawer">"Funga menyu ya kusogeza"</string>
+    <string name="close_sheet">"Funga laha"</string>
+    <string name="in_progress">"Inaendelea"</string>
+    <string name="indeterminate">"Imekaguliwa kwa kiasi fulani"</string>
+    <string name="m3c_bottom_sheet_collapse_description">"Kunja safu ya chini"</string>
+    <string name="m3c_bottom_sheet_dismiss_description">"Ondoa safu ya chini"</string>
+    <string name="m3c_bottom_sheet_drag_handle_description">"Aikoni ya buruta"</string>
+    <string name="m3c_bottom_sheet_expand_description">"Panua safu ya chini"</string>
+    <string name="m3c_bottom_sheet_pane_title">"Safu ya Chini"</string>
+    <string name="m3c_button_group_more_options">"Chaguo zaidi"</string>
+    <string name="m3c_date_picker_switch_to_calendar_mode">"Badilisha uteue tarehe kwenye kalenda"</string>
+    <string name="m3c_date_picker_switch_to_input_mode">"Badilisha uandike tarehe mwenyewe"</string>
+    <string name="m3c_date_picker_switch_to_next_month">"Nenda kwenye mwezi unaofuata"</string>
+    <string name="m3c_date_picker_switch_to_previous_month">"Rudi kwenye mwezi uliotangulia"</string>
+    <string name="m3c_date_picker_year_picker_pane_title">"Kiteua mwaka kimeonyeshwa"</string>
+    <string name="m3c_dialog">"Kidirisha"</string>
+    <string name="m3c_dropdown_menu_collapsed">"Imekunjwa"</string>
+    <string name="m3c_dropdown_menu_expanded">"Imepanuliwa"</string>
+    <string name="m3c_dropdown_menu_toggle">"Badilisha hali ya menyu kunjuzi"</string>
+    <string name="m3c_floating_toolbar_more_options">"Chaguo zaidi"</string>
+    <string name="m3c_search_bar_search">"Tafuta"</string>
+    <string name="m3c_snackbar_dismiss">"Ondoa"</string>
+    <string name="m3c_snackbar_pane_title">"Arifa"</string>
+    <string name="m3c_suggestions_available">"Mapendekezo yaliyo hapa chini"</string>
+    <string name="m3c_time_picker_hour_selection">"Chagua saa"</string>
+    <string name="m3c_time_picker_minute_selection">"Chagua dakika"</string>
+    <string name="m3c_time_picker_period_toggle_description">"Chagua AM au PM"</string>
+    <string name="m3c_tooltip_pane_description">"Kidirisha cha vidokezo"</string>
+    <string name="m3c_wide_navigation_rail_pane_title">"Reli ya usogezaji"</string>
+    <string name="navigation_menu">"Menyu ya kusogeza"</string>
+    <string name="not_selected">"Hujachagua"</string>
+    <string name="selected">"Umechagua"</string>
+    <string name="state_empty">"Tupu"</string>
+    <string name="state_off">"Imezimwa"</string>
+    <string name="state_on">"Imewashwa"</string>
+    <string name="switch_role">"Swichi"</string>
+    <string name="tab">"Kichupo"</string>
+    <string name="template_percent">"Asilimia %1$d."</string>
+</resources>

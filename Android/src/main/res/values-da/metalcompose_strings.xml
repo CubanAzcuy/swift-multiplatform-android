@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Copyright (C) 2021 The Android Open Source Project
+
+  Licensed under the Apache License, Version 2.0 (the "License");
+  you may not use this file except in compliance with the License.
+  You may obtain a copy of the License at
+
+       http://www.apache.org/licenses/LICENSE-2.0
+
+  Unless required by applicable law or agreed to in writing, software
+  distributed under the License is distributed on an "AS IS" BASIS,
+  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+  See the License for the specific language governing permissions and
+  limitations under the License.
+-->
+<!-- Modified for MetalCompose: the labels it uses, taken from Compose's ui and material3 resources. -->
+<resources>
+    <string name="close_drawer">"Luk navigationsmenuen"</string>
+    <string name="close_sheet">"Luk arket"</string>
+    <string name="in_progress">"I gang"</string>
+    <string name="indeterminate">"Delvist markeret"</string>
+    <string name="m3c_bottom_sheet_collapse_description">"Skjul felt i bunden"</string>
+    <string name="m3c_bottom_sheet_dismiss_description">"Luk felt i bunden"</string>
+    <string name="m3c_bottom_sheet_drag_handle_description">"Håndtag"</string>
+    <string name="m3c_bottom_sheet_expand_description">"Udvid felt i bunden"</string>
+    <string name="m3c_bottom_sheet_pane_title">"Felt i bunden"</string>
+    <string name="m3c_button_group_more_options">"Flere valgmuligheder"</string>
+    <string name="m3c_date_picker_switch_to_calendar_mode">"Skift til input-tilstand for kalender"</string>
+    <string name="m3c_date_picker_switch_to_input_mode">"Skift til input-tilstand for tekst"</string>
+    <string name="m3c_date_picker_switch_to_next_month">"Skift til næste måned"</string>
+    <string name="m3c_date_picker_switch_to_previous_month">"Skift til forrige måned"</string>
+    <string name="m3c_date_picker_year_picker_pane_title">"Årsvælgeren er synlig"</string>
+    <string name="m3c_dialog">"Dialogboks"</string>
+    <string name="m3c_dropdown_menu_collapsed">"Skjult"</string>
+    <string name="m3c_dropdown_menu_expanded">"Udvidet"</string>
+    <string name="m3c_dropdown_menu_toggle">"Skift visningen af rullemenuen"</string>
+    <string name="m3c_floating_toolbar_more_options">"Flere valgmuligheder"</string>
+    <string name="m3c_search_bar_search">"Søg"</string>
+    <string name="m3c_snackbar_dismiss">"Luk"</string>
+    <string name="m3c_snackbar_pane_title">"Underretning"</string>
+    <string name="m3c_suggestions_available">"Forslag nedenfor"</string>
+    <string name="m3c_time_picker_hour_selection">"Vælg time"</string>
+    <string name="m3c_time_picker_minute_selection">"Vælg minutter"</string>
+    <string name="m3c_time_picker_period_toggle_description">"Vælg AM eller PM"</string>
+    <string name="m3c_tooltip_pane_description">"Værktøjstip"</string>
+    <string name="m3c_wide_navigation_rail_pane_title">"Navigationsbjælke"</string>
+    <string name="navigation_menu">"Navigationsmenu"</string>
+    <string name="not_selected">"Ikke valgt"</string>
+    <string name="selected">"Valgt"</string>
+    <string name="state_empty">"Tom"</string>
+    <string name="state_off">"Fra"</string>
+    <string name="state_on">"Til"</string>
+    <string name="switch_role">"Kontakt"</string>
+    <string name="tab">"Fane"</string>
+    <string name="template_percent">"%1$d procent."</string>
+</resources>

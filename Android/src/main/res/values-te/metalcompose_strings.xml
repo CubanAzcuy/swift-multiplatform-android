@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Copyright (C) 2021 The Android Open Source Project
+
+  Licensed under the Apache License, Version 2.0 (the "License");
+  you may not use this file except in compliance with the License.
+  You may obtain a copy of the License at
+
+       http://www.apache.org/licenses/LICENSE-2.0
+
+  Unless required by applicable law or agreed to in writing, software
+  distributed under the License is distributed on an "AS IS" BASIS,
+  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+  See the License for the specific language governing permissions and
+  limitations under the License.
+-->
+<!-- Modified for MetalCompose: the labels it uses, taken from Compose's ui and material3 resources. -->
+<resources>
+    <string name="close_drawer">"నావిగేషన్ మెనూను మూసివేయండి"</string>
+    <string name="close_sheet">"షీట్‌ను మూసివేయండి"</string>
+    <string name="in_progress">"ప్రోగ్రెస్‌లో ఉంది"</string>
+    <string name="indeterminate">"పాక్షికంగా ఎంచుకోబడింది"</string>
+    <string name="m3c_bottom_sheet_collapse_description">"దిగువున ఉన్న షీట్‌ను కుదిస్తుంది"</string>
+    <string name="m3c_bottom_sheet_dismiss_description">"దిగువున ఉన్న షీట్‌ను విస్మరిస్తుంది"</string>
+    <string name="m3c_bottom_sheet_drag_handle_description">"లాగే హ్యాండిల్"</string>
+    <string name="m3c_bottom_sheet_expand_description">"దిగువున ఉన్న షీట్‌ను విస్తరిస్తుంది"</string>
+    <string name="m3c_bottom_sheet_pane_title">"దిగువున ఉన్న షీట్"</string>
+    <string name="m3c_button_group_more_options">"మరిన్ని ఆప్షన్‌లు"</string>
+    <string name="m3c_date_picker_switch_to_calendar_mode">"క్యాలెండర్ ఇన్‌పుట్ మోడ్‌కు మారండి"</string>
+    <string name="m3c_date_picker_switch_to_input_mode">"టెక్స్ట్ ఇన్‌పుట్ మోడ్‌కు మారండి"</string>
+    <string name="m3c_date_picker_switch_to_next_month">"వచ్చే నెలకు మార్చండి"</string>
+    <string name="m3c_date_picker_switch_to_previous_month">"మునుపటి నెలకు మార్చండి"</string>
+    <string name="m3c_date_picker_year_picker_pane_title">"సంవత్సరం పికర్ కనిపిస్తుంది"</string>
+    <string name="m3c_dialog">"డైలాగ్"</string>
+    <string name="m3c_dropdown_menu_collapsed">"కుదించబడింది"</string>
+    <string name="m3c_dropdown_menu_expanded">"విస్తరించబడింది"</string>
+    <string name="m3c_dropdown_menu_toggle">"డ్రాప్‌డౌన్ మెనూను టోగుల్ చేయండి"</string>
+    <string name="m3c_floating_toolbar_more_options">"మరిన్ని ఆప్షన్‌లు"</string>
+    <string name="m3c_search_bar_search">"సెర్చ్ చేయండి"</string>
+    <string name="m3c_snackbar_dismiss">"విస్మరించండి"</string>
+    <string name="m3c_snackbar_pane_title">"హెచ్చరిక"</string>
+    <string name="m3c_suggestions_available">"సూచనలు దిగువున ఉన్నాయి"</string>
+    <string name="m3c_time_picker_hour_selection">"గంటలను ఎంచుకోవడానికి వీలు కల్పిస్తుంది"</string>
+    <string name="m3c_time_picker_minute_selection">"నిమిషాలను ఎంచుకోండి"</string>
+    <string name="m3c_time_picker_period_toggle_description">"AM లేదా PMను ఎంచుకోండి"</string>
+    <string name="m3c_tooltip_pane_description">"టూల్‌టిప్"</string>
+    <string name="m3c_wide_navigation_rail_pane_title">"నావిగేషన్ రైలు"</string>
+    <string name="navigation_menu">"నావిగేషన్ మెనూ"</string>
+    <string name="not_selected">"ఎంచుకోబడలేదు"</string>
+    <string name="selected">"ఎంచుకోబడింది"</string>
+    <string name="state_empty">"ఖాళీగా ఉంది"</string>
+    <string name="state_off">"ఆఫ్‌లో ఉంది"</string>
+    <string name="state_on">"ఆన్‌లో ఉంది"</string>
+    <string name="switch_role">"Switch"</string>
+    <string name="tab">"ట్యాబ్"</string>
+    <string name="template_percent">"%1$d శాతం."</string>
+</resources>

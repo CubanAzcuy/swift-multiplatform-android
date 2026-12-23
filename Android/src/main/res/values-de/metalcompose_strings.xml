@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Copyright (C) 2021 The Android Open Source Project
+
+  Licensed under the Apache License, Version 2.0 (the "License");
+  you may not use this file except in compliance with the License.
+  You may obtain a copy of the License at
+
+       http://www.apache.org/licenses/LICENSE-2.0
+
+  Unless required by applicable law or agreed to in writing, software
+  distributed under the License is distributed on an "AS IS" BASIS,
+  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+  See the License for the specific language governing permissions and
+  limitations under the License.
+-->
+<!-- Modified for MetalCompose: the labels it uses, taken from Compose's ui and material3 resources. -->
+<resources>
+    <string name="close_drawer">"Navigationsmenü schließen"</string>
+    <string name="close_sheet">"Tabelle schließen"</string>
+    <string name="in_progress">"In Bearbeitung"</string>
+    <string name="indeterminate">"Teilweise aktiviert"</string>
+    <string name="m3c_bottom_sheet_collapse_description">"Ansicht am unteren Rand minimieren"</string>
+    <string name="m3c_bottom_sheet_dismiss_description">"Ansicht am unteren Rand schließen"</string>
+    <string name="m3c_bottom_sheet_drag_handle_description">"Ziehpunkt"</string>
+    <string name="m3c_bottom_sheet_expand_description">"Ansicht am unteren Rand maximieren"</string>
+    <string name="m3c_bottom_sheet_pane_title">"Ansicht am unteren Rand"</string>
+    <string name="m3c_button_group_more_options">"Weitere Optionen"</string>
+    <string name="m3c_date_picker_switch_to_calendar_mode">"In den Kalendereingabemodus wechseln"</string>
+    <string name="m3c_date_picker_switch_to_input_mode">"In den Texteingabemodus wechseln"</string>
+    <string name="m3c_date_picker_switch_to_next_month">"Zum nächsten Monat wechseln"</string>
+    <string name="m3c_date_picker_switch_to_previous_month">"Zum vorherigen Monat wechseln"</string>
+    <string name="m3c_date_picker_year_picker_pane_title">"Jahresauswahl sichtbar"</string>
+    <string name="m3c_dialog">"Dialogfeld"</string>
+    <string name="m3c_dropdown_menu_collapsed">"Minimiert"</string>
+    <string name="m3c_dropdown_menu_expanded">"Maximiert"</string>
+    <string name="m3c_dropdown_menu_toggle">"Drop-down-Menü maximieren/minimieren"</string>
+    <string name="m3c_floating_toolbar_more_options">"Weitere Optionen"</string>
+    <string name="m3c_search_bar_search">"Suche"</string>
+    <string name="m3c_snackbar_dismiss">"Schließen"</string>
+    <string name="m3c_snackbar_pane_title">"Warnmeldung"</string>
+    <string name="m3c_suggestions_available">"Vorschläge unten"</string>
+    <string name="m3c_time_picker_hour_selection">"Stunde auswählen"</string>
+    <string name="m3c_time_picker_minute_selection">"Minuten auswählen"</string>
+    <string name="m3c_time_picker_period_toggle_description">"Vormittags oder nachmittags auswählen"</string>
+    <string name="m3c_tooltip_pane_description">"Kurzinfo"</string>
+    <string name="m3c_wide_navigation_rail_pane_title">"Navigationsstreifen"</string>
+    <string name="navigation_menu">"Navigationsmenü"</string>
+    <string name="not_selected">"Nicht ausgewählt"</string>
+    <string name="selected">"Ausgewählt"</string>
+    <string name="state_empty">"Leer"</string>
+    <string name="state_off">"Aus"</string>
+    <string name="state_on">"An"</string>
+    <string name="switch_role">"Wechseln"</string>
+    <string name="tab">"Tab"</string>
+    <string name="template_percent">"%1$d Prozent."</string>
+</resources>

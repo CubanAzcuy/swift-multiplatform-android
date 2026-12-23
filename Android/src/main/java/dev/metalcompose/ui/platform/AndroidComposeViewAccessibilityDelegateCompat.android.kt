@@ -61,11 +61,13 @@ private const val FillData = 262144
 private const val PageUp = 16384; private const val PageDown = 32768; private const val PageLeft = 65536; private const val PageRight = 131072
 private const val SetText = 32; private const val SetProgress = 64; private const val ScrollBy = 128; private const val SetSelection = 256; private const val RequestFocus = 512
 
-// TODO: Compose ships these translated (ui/res/values-*/strings.xml).
+/** Compose's labels, translated (metalcompose_strings.xml). */
 private object Strings {
-    const val on = "On"; const val off = "Off"; const val indeterminate = "Partially checked"; const val selected = "Selected"; const val notSelected = "Not selected"
-    const val inProgress = "In progress"; const val tab = "Tab"; const val switchRole = "Switch"; const val empty = "Empty"
-    fun percent(n: Int) = "$n percent."
+    private fun of(name: String, english: String) = dev.metalcompose.Bridge.string(name) ?: english
+    val on get() = of("state_on", "On"); val off get() = of("state_off", "Off"); val indeterminate get() = of("indeterminate", "Partially checked")
+    val selected get() = of("selected", "Selected"); val notSelected get() = of("not_selected", "Not selected")
+    val inProgress get() = of("in_progress", "In progress"); val tab get() = of("tab", "Tab"); val switchRole get() = of("switch_role", "Switch"); val empty get() = of("state_empty", "Empty")
+    fun percent(n: Int) = String.format(of("template_percent", "%1\$d percent."), n)
 }
 
 private data class AxisRange(val value: Float, val maxValue: Float, val reverseScrolling: Boolean) {

@@ -191,6 +191,11 @@ object Bridge {
     // Swift's ImageBitmap; these come from any thread.
     private var app: Context? = null
     private fun context() = host?.context ?: app!!
+    /** A label by its name in the string resources; null when there is none. */
+    @JvmStatic fun string(name: String): String? {
+        val c = context(); val id = c.resources.getIdentifier(name, "string", c.packageName)
+        return if (id == 0) null else c.resources.getString(id)
+    }
     @JvmStatic fun createImage(w: Int, h: Int, config: Int, hasAlpha: Boolean, pixels: IntArray?) = AndroidImageBitmaps.create(w, h, config, hasAlpha, pixels)
     @JvmStatic fun imageFromBytes(rgba: ByteBuffer, w: Int, h: Int, f16: Boolean, hasAlpha: Boolean, p3: Boolean) = AndroidImageBitmaps.fromBytes(rgba, w, h, f16, hasAlpha, p3)
     @JvmStatic fun readImage(id: Int, x: Int, y: Int, w: Int, h: Int) = AndroidImageBitmaps.readPixels(id, x, y, w, h)
