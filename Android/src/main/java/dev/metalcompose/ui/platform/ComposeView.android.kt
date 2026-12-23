@@ -287,8 +287,8 @@ class ComposeView(context: Context) : ViewGroup(context) {
                 var own: Path? = null
                 if (clip > 0 || n.elevation > 0) {        // a shadow falls from the outline, clipped or not
                     if (even) l.outline.setRoundRect(0, 0, ww, hh, r) else {
-                        own = corners(ww.toFloat(), hh.toFloat(), i + 16)
-                        if (Build.VERSION.SDK_INT >= 30) l.outline.setPath(own) else l.outline.setConvexPath(own)
+                        own = if (r.isNaN()) free!! else corners(ww.toFloat(), hh.toFloat(), i + 16)
+                        if (Build.VERSION.SDK_INT >= 30) l.outline.setPath(own) else if (own.isConvex) l.outline.setConvexPath(own) else l.outline.setEmpty()
                     }
                     l.outline.alpha = 1f; n.setOutline(l.outline)
                     n.ambientShadowColor = w.get(i + 20); n.spotShadowColor = w.get(i + 21)
@@ -316,6 +316,7 @@ class ComposeView(context: Context) : ViewGroup(context) {
             4 -> { layers[w.get(i + 1)]?.node?.discardDisplayList(); layers.remove(w.get(i + 1)); i += 2 }
             5 -> { Bridge.layouts.remove(w.get(i + 1)); Bridge.tops.delete(w.get(i + 1)); i += 2 }
             7 -> { Bridge.pictures.remove(w.get(i + 1)); i += 2 }
+            8 -> { val n = w.get(i + 1); c = IntArray(n + 1) { w.get(i + 1 + it) }; readPath(0); free = Path(path); i += 2 + n }
             6 -> { val from = i + 2; roots = IntArray(w.get(i + 1)) { w.get(from + it) }; i = from + roots.size }
             else -> error("op $op at $i of $count")
         }
@@ -326,6 +327,8 @@ class ComposeView(context: Context) : ViewGroup(context) {
     private val toRecord = ArrayList<Layer>()
     private val side = Rect()
     private val eight = FloatArray(8)
+    /** The free-form outline of the layer that comes next in the list. */
+    private var free: Path? = null
     /** A rectangle with four radii from the list; a negative one cuts the corner off. */
     private fun corners(ww: Float, hh: Float, at: Int): Path {
         val a = f(at); val b = f(at + 1); val d = f(at + 2); val e = f(at + 3); val p = Path()
