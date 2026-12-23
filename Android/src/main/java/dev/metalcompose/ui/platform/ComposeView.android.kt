@@ -119,8 +119,26 @@ class ComposeView(context: Context) : ViewGroup(context) {
         if (!android.animation.ValueAnimator.areAnimatorsEnabled()) f = f or 32
         if (Build.VERSION.SDK_INT >= 31 && c.fontWeightAdjustment in 1..1000) f = f or 64
         if (android.provider.Settings.System.getInt(context.contentResolver, android.provider.Settings.System.TEXT_SHOW_PASSWORD, 1) != 0) f = f or 256
+        if (hasKeyboardAndMouse()) f = f or 128
         val dialog = resources.getIdentifier("config_prefDialogWidth", "dimen", "android")
         Bridge.writeWindow(w, h, resources.displayMetrics.density, c.fontScale, f, if (dialog != 0) resources.getDimensionPixelSize(dialog) else Math.round(320 * resources.displayMetrics.density))
+    }
+    private val inputManager get() = context.getSystemService(android.hardware.input.InputManager::class.java)
+    private val inputDevices = object : android.hardware.input.InputManager.InputDeviceListener {
+        override fun onInputDeviceAdded(id: Int) = sendWindow()
+        override fun onInputDeviceRemoved(id: Int) = sendWindow()
+        override fun onInputDeviceChanged(id: Int) = sendWindow()
+    }
+    /** material3's PrecisionPointer: real devices only, and a drawing tablet is no mouse. */
+    private fun hasKeyboardAndMouse(): Boolean {
+        var keyboard = false; var mouse = false
+        for (id in android.view.InputDevice.getDeviceIds()) {
+            val d = android.view.InputDevice.getDevice(id) ?: continue
+            if (d.isVirtual) continue
+            if (d.supportsSource(android.view.InputDevice.SOURCE_KEYBOARD) && d.keyboardType == android.view.InputDevice.KEYBOARD_TYPE_ALPHABETIC) keyboard = true
+            if (d.supportsSource(android.view.InputDevice.SOURCE_MOUSE) && !d.supportsSource(android.view.InputDevice.SOURCE_STYLUS)) mouse = true
+        }
+        return keyboard && mouse
     }
     private fun sendWindow(w: Int = width, h: Int = height) { if (started && w > 0 && h > 0) { writeWindow(w, h); Bridge.update() } }
     override fun onConfigurationChanged(c: android.content.res.Configuration) { super.onConfigurationChanged(c); sendWindow() }
@@ -235,7 +253,7 @@ class ComposeView(context: Context) : ViewGroup(context) {
     /** Android throws away every RenderNode's drawing while the window is hidden, and Swift has nothing new to send on return. */
     private var returned = false
     override fun onWindowVisibilityChanged(visibility: Int) { super.onWindowVisibilityChanged(visibility); if (visibility == VISIBLE) { returned = true; invalidate() } }
-    override fun onAttachedToWindow() { super.onAttachedToWindow(); returned = true; invalidate() }
+    override fun onAttachedToWindow() { super.onAttachedToWindow(); returned = true; inputManager.registerInputDeviceListener(inputDevices, null); sendWindow(); invalidate() }
     override fun onVisibilityAggregated(isVisible: Boolean) { super.onVisibilityAggregated(isVisible); if (isVisible) { returned = true; invalidate() } }
 
     /** The content's layer, then one for each open popup or dialog. */
@@ -478,7 +496,7 @@ class ComposeView(context: Context) : ViewGroup(context) {
     internal val textOverlays = AndroidTextFieldOverlays(this)
     /** As Compose's DisposeOnDetachedFromWindow: the content ends with the window, and starts again if the view comes back. */
     override fun onDetachedFromWindow() {
-        super.onDetachedFromWindow(); textOverlays.hide(); updateBack(false)
+        super.onDetachedFromWindow(); textOverlays.hide(); updateBack(false); inputManager.unregisterInputDeviceListener(inputDevices)
         if (!started || Bridge.host !== this) return
         savedState = Bridge.save(); started = false
         Bridge.stop(activity?.isChangingConfigurations == true)
