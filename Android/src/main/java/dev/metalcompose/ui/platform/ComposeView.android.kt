@@ -134,6 +134,20 @@ class ComposeView(context: Context) : ViewGroup(context) {
         else if (!dialog && iconsBefore >= 0) { c.setSystemBarsAppearance(iconsBefore and LIGHT_BARS, LIGHT_BARS); iconsBefore = -1 }
     }
 
+    private var frameWatch: android.view.Window.OnFrameMetricsAvailableListener? = null
+    internal fun watchFrames(on: Boolean) {
+        val window = activity?.window ?: return
+        frameWatch?.let { window.removeOnFrameMetricsAvailableListener(it); frameWatch = null }
+        if (!on) return
+        val watch = android.view.Window.OnFrameMetricsAvailableListener { _, m, _ ->
+            val new = Build.VERSION.SDK_INT >= 31
+            if (started) Bridge.frameShown(m.getMetric(android.view.FrameMetrics.INTENDED_VSYNC_TIMESTAMP), m.getMetric(android.view.FrameMetrics.TOTAL_DURATION),
+                if (new) m.getMetric(android.view.FrameMetrics.GPU_DURATION) else 0, if (new) m.getMetric(android.view.FrameMetrics.DEADLINE) else 0, display?.refreshRate ?: 60f)
+        }
+        window.addOnFrameMetricsAvailableListener(watch, android.os.Handler(android.os.Looper.getMainLooper()))
+        frameWatch = watch
+    }
+
     private var savedState: ByteArray? = null
     private class Saved(val state: android.os.Parcelable?, val swift: ByteArray?) : android.os.Parcelable {
         override fun describeContents() = 0

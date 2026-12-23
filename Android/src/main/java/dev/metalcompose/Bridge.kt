@@ -128,6 +128,9 @@ object Bridge {
     }
 
     @JvmStatic fun requestFrame() { host?.swiftWantsFrame() }
+    @JvmStatic fun watchFrames(on: Boolean) { host?.watchFrames(on) }
+    /** Android's times for a frame it has shown, in nanoseconds. */
+    @JvmStatic external fun frameShown(vsync: Long, total: Long, gpu: Long, deadline: Long, hz: Float)
     @JvmStatic external fun handleTouch(which: Int, action: Int, x: Float, y: Float, slop: Float)
     @JvmStatic external fun menu(item: Int)
     @JvmStatic external fun magnifierWidth(px: Int)
@@ -135,6 +138,11 @@ object Bridge {
     @JvmStatic fun overlays() { host?.textOverlays?.update(words) }
 
     /** Same span classes as Compose. Swift wrote nine words for each span into [text]. */
+    /** Text sizes follow the font size the user chose, by Android's own rule (from Android 14 large text grows less). */
+    private fun sp(px: Float): Float {
+        val m = host?.resources?.displayMetrics ?: return px
+        @Suppress("DEPRECATION") return if (m.scaledDensity == m.density) px else android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_SP, px / m.density, m)
+    }
     private fun styled(plain: String, count: Int): CharSequence {
         val s = SpannableString(plain)
         for (k in 0 until count) {
@@ -143,7 +151,7 @@ object Bridge {
             fun set(x: Any) = s.setSpan(x, a, b, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
             if (has and 1 != 0) set(ForegroundColorSpan(words.get(o + 3)))
             if (has and 2 != 0) set(BackgroundColorSpan(words.get(o + 4)))
-            if (has and 4 != 0) set(AbsoluteSizeSpan(Math.round(Float.fromBits(words.get(o + 5)))))
+            if (has and 4 != 0) set(AbsoluteSizeSpan(Math.round(sp(Float.fromBits(words.get(o + 5))))))
             if (has and 8 != 0) set(FaceSpan(Typeface.create(if (words.get(o + 8) != 0) Typeface.MONOSPACE else Typeface.DEFAULT, words.get(o + 6), words.get(o + 7) != 0)))
             if (has and 16 != 0) set(UnderlineSpan())
             if (has and 32 != 0) set(StrikethroughSpan())
@@ -163,7 +171,7 @@ object Bridge {
     /** Swift asks for a paragraph; Android shapes and measures it. The result goes back through [text]. */
     @JvmStatic fun measureText(plain: String, size: Float, weight: Int, italic: Boolean, width: Int, maxLines: Int, ellipsis: Boolean, mono: Boolean, spans: Int): Int {
         val p = TextPaint(Paint.ANTI_ALIAS_FLAG)
-        p.textSize = size
+        p.textSize = sp(size)
         p.typeface = Typeface.create(if (mono) Typeface.MONOSPACE else Typeface.DEFAULT, weight, italic)
         val s = if (spans == 0) plain else styled(plain, spans)
         // As Compose's TextLayout: text that is one simple line gets a BoringLayout, whose line is a whole number of pixels wide.
