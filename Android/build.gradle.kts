@@ -8,6 +8,8 @@ android {
 }
 
 dependencies {
+    // ComponentActivity and its ActivityResultRegistry, for the platform bridge.
+    api("androidx.activity:activity:1.13.1")
     // ViewCompositionStrategy's way to know that a RecyclerView or the like keeps a view.
     api("androidx.customview:customview-poolingcontainer:1.0.0")
 }
