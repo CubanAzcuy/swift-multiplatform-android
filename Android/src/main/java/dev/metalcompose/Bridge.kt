@@ -125,11 +125,29 @@ object Bridge {
         }
     }
     private var wordsOf: Pair<Int, WordIterator>? = null
+    /** Layout.getSelectionPath's rectangles, line by line, left in [words] as (line, left, right); returns how many. */
+    @JvmStatic fun selectionRects(id: Int, start: Int, end: Int): Int {
+        val l = layouts[id] ?: return 0
+        val path = android.graphics.Path(); l.getSelectionPath(start, end, path)
+        // Four times as wide, so that the Region's whole numbers keep the fractions of a pixel.
+        path.transform(android.graphics.Matrix().apply { setScale(4f, 1f) })
+        var n = 0
+        val band = android.graphics.Region(); val r = android.graphics.Rect()
+        for (line in l.getLineForOffset(start)..l.getLineForOffset(end)) {
+            if (!band.setPath(path, android.graphics.Region(-32000, l.getLineTop(line), 32000, l.getLineBottom(line)))) continue
+            val rects = android.graphics.RegionIterator(band)
+            while (rects.next(r) && n * 3 + 3 <= words.capacity()) {
+                words.put(n * 3, line); words.put(n * 3 + 1, (r.left / 4f).toRawBits()); words.put(n * 3 + 2, (r.right / 4f).toRawBits())
+                n++
+            }
+        }
+        return n
+    }
     /** Questions about a paragraph; the numbers are Swift's TextQuery. */
     @JvmStatic fun queryText(id: Int, what: Int, a: Int, x: Float): Float {
         val l = layouts[id] ?: return 0f
         return when (what) {
-            0 -> l.getPrimaryHorizontal(a)
+            0 -> if (x == 0f) l.getPrimaryHorizontal(a) else l.getSecondaryHorizontal(a)
             1 -> l.getOffsetForHorizontal(a, x).toFloat()
             4 -> l.width.toFloat()
             5 -> {      // TextLayoutResult.getHorizontalPosition: the side of the run that the selected character is in
