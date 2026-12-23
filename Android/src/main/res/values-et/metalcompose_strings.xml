@@ -54,4 +54,7 @@
     <string name="switch_role">"Lüliti"</string>
     <string name="tab">"Vaheleht"</string>
     <string name="template_percent">"%1$d protsenti."</string>
+    <string name="m3c_floating_toolbar_collapse">"Tööriistariba ahendamine"</string>
+    <string name="m3c_floating_toolbar_expand">"Tööriistariba laiendamine"</string>
+    <string name="m3c_wide_navigation_rail_close_rail">"Modaalraja sulgemine"</string>
 </resources>

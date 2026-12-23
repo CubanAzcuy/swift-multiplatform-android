@@ -54,4 +54,7 @@
     <string name="switch_role">"Сэлгэх"</string>
     <string name="tab">"Таб"</string>
     <string name="template_percent">"%1$d хувь."</string>
+    <string name="m3c_floating_toolbar_collapse">"Самбарыг хураана уу"</string>
+    <string name="m3c_floating_toolbar_expand">"Самбарыг дэлгэнэ үү"</string>
+    <string name="m3c_wide_navigation_rail_close_rail">"Хажуугийн навигацын бүрэлдэхүүнийг хаах"</string>
 </resources>

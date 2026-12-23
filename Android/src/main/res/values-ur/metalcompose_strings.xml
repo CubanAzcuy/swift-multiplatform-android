@@ -54,4 +54,7 @@
     <string name="switch_role">"سوئچ"</string>
     <string name="tab">"ٹیب"</string>
     <string name="template_percent">"%1$d فیصد۔"</string>
+    <string name="m3c_floating_toolbar_collapse">"ٹول بار کو سکیڑیں"</string>
+    <string name="m3c_floating_toolbar_expand">"ٹول بار کو پھیلائیں"</string>
+    <string name="m3c_wide_navigation_rail_close_rail">"ریل بند کریں"</string>
 </resources>

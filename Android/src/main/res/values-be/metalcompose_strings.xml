@@ -54,4 +54,7 @@
     <string name="switch_role">"Пераключальнік"</string>
     <string name="tab">"Укладка"</string>
     <string name="template_percent">"Працэнтаў: %1$d."</string>
+    <string name="m3c_floating_toolbar_collapse">"Згарнуць панэль інструментаў"</string>
+    <string name="m3c_floating_toolbar_expand">"Разгарнуць панэль інструментаў"</string>
+    <string name="m3c_wide_navigation_rail_close_rail">"Закрыць планку"</string>
 </resources>

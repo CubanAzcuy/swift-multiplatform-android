@@ -54,4 +54,7 @@
     <string name="switch_role">"切り替える"</string>
     <string name="tab">"タブ"</string>
     <string name="template_percent">"%1$dパーセント。"</string>
+    <string name="m3c_floating_toolbar_collapse">"ツールバーを閉じます"</string>
+    <string name="m3c_floating_toolbar_expand">"ツールバーを開きます"</string>
+    <string name="m3c_wide_navigation_rail_close_rail">"レールを閉じる"</string>
 </resources>

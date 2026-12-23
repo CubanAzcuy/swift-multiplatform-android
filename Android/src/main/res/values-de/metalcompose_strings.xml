@@ -54,4 +54,7 @@
     <string name="switch_role">"Wechseln"</string>
     <string name="tab">"Tab"</string>
     <string name="template_percent">"%1$d Prozent."</string>
+    <string name="m3c_floating_toolbar_collapse">"Symbolleiste minimieren"</string>
+    <string name="m3c_floating_toolbar_expand">"Symbolleiste maximieren"</string>
+    <string name="m3c_wide_navigation_rail_close_rail">"Streifen schließen"</string>
 </resources>

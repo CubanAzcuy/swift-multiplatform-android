@@ -54,4 +54,7 @@
     <string name="switch_role">"Opzione"</string>
     <string name="tab">"Scheda"</string>
     <string name="template_percent">"%1$d percento."</string>
+    <string name="m3c_floating_toolbar_collapse">"Comprimi la barra degli strumenti"</string>
+    <string name="m3c_floating_toolbar_expand">"Espandi la barra degli strumenti"</string>
+    <string name="m3c_wide_navigation_rail_close_rail">"Chiudi modalità laterale"</string>
 </resources>

@@ -54,4 +54,7 @@
     <string name="switch_role">"Ауысу"</string>
     <string name="tab">"Қойынды"</string>
     <string name="template_percent">"%1$d пайыз."</string>
+    <string name="m3c_floating_toolbar_collapse">"Құралдар тақтасын жию"</string>
+    <string name="m3c_floating_toolbar_expand">"Құралдар тақтасын жаю"</string>
+    <string name="m3c_wide_navigation_rail_close_rail">"Жолақты жабу"</string>
 </resources>

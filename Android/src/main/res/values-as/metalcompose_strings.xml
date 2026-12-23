@@ -54,4 +54,7 @@
     <string name="switch_role">"ছুইচ"</string>
     <string name="tab">"টেব"</string>
     <string name="template_percent">"%1$d শতাংশ।"</string>
+    <string name="m3c_floating_toolbar_collapse">"টুলবাৰ সংকোচন কৰক"</string>
+    <string name="m3c_floating_toolbar_expand">"টুলবাৰ বিস্তাৰ কৰক"</string>
+    <string name="m3c_wide_navigation_rail_close_rail">"ৰে’ল কৰক"</string>
 </resources>

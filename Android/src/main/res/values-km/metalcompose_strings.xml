@@ -54,4 +54,7 @@
     <string name="switch_role">"ប៊ូតុង​បិទបើក"</string>
     <string name="tab">"Tab"</string>
     <string name="template_percent">"%1$d ភាគរយ។"</string>
+    <string name="m3c_floating_toolbar_collapse">"បង្រួមរបារឧបករណ៍"</string>
+    <string name="m3c_floating_toolbar_expand">"ពង្រីករបារឧបករណ៍"</string>
+    <string name="m3c_wide_navigation_rail_close_rail">"បិទខ្សែ"</string>
 </resources>

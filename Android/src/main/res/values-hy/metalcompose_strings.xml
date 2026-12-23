@@ -54,4 +54,7 @@
     <string name="switch_role">"Փոխանջատիչ"</string>
     <string name="tab">"Ներդիր"</string>
     <string name="template_percent">"%1$d տոկոս։"</string>
+    <string name="m3c_floating_toolbar_collapse">"Ծալել գործիքագոտին"</string>
+    <string name="m3c_floating_toolbar_expand">"Ծավալել գործիքագոտին"</string>
+    <string name="m3c_wide_navigation_rail_close_rail">"Փակել նավիգացիայի գոտին"</string>
 </resources>

@@ -54,4 +54,7 @@
     <string name="switch_role">"Aldatu"</string>
     <string name="tab">"Fitxa"</string>
     <string name="template_percent">"Ehuneko %1$d."</string>
+    <string name="m3c_floating_toolbar_collapse">"Tolestu tresna-barra"</string>
+    <string name="m3c_floating_toolbar_expand">"Zabaldu tresna-barra"</string>
+    <string name="m3c_wide_navigation_rail_close_rail">"Itxi erraila"</string>
 </resources>

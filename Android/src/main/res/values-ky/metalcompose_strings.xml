@@ -54,4 +54,7 @@
     <string name="switch_role">"Которгуч"</string>
     <string name="tab">"Өтмөк"</string>
     <string name="template_percent">"%1$d пайыз."</string>
+    <string name="m3c_floating_toolbar_collapse">"Куралдар тилкесин жыйыштыруу"</string>
+    <string name="m3c_floating_toolbar_expand">"Куралдар тилкесин жайып көрсөтүү"</string>
+    <string name="m3c_wide_navigation_rail_close_rail">"Капталдагы тилкени жабуу"</string>
 </resources>

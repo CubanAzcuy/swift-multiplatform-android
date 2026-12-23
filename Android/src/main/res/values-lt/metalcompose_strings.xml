@@ -54,4 +54,7 @@
     <string name="switch_role">"Jungiklis"</string>
     <string name="tab">"Tabuliavimo klavišas"</string>
     <string name="template_percent">"Procentų: %1$d."</string>
+    <string name="m3c_floating_toolbar_collapse">"Sutraukti įrankių juostą"</string>
+    <string name="m3c_floating_toolbar_expand">"Išskleisti įrankių juostą"</string>
+    <string name="m3c_wide_navigation_rail_close_rail">"Uždaryti juostą"</string>
 </resources>

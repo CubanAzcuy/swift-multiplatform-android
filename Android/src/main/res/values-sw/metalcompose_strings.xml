@@ -54,4 +54,7 @@
     <string name="switch_role">"Swichi"</string>
     <string name="tab">"Kichupo"</string>
     <string name="template_percent">"Asilimia %1$d."</string>
+    <string name="m3c_floating_toolbar_collapse">"Kunja upau wa vidhibiti"</string>
+    <string name="m3c_floating_toolbar_expand">"Panua upau wa vidhibiti"</string>
+    <string name="m3c_wide_navigation_rail_close_rail">"Funga reli ya usogezaji"</string>
 </resources>

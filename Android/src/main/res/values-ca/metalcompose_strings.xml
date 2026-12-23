@@ -54,4 +54,7 @@
     <string name="switch_role">"Interruptor"</string>
     <string name="tab">"Pestanya"</string>
     <string name="template_percent">"%1$d per cent"</string>
+    <string name="m3c_floating_toolbar_collapse">"Replega la barra d\'eines"</string>
+    <string name="m3c_floating_toolbar_expand">"Desplega la barra d\'eines"</string>
+    <string name="m3c_wide_navigation_rail_close_rail">"Tanca la barra"</string>
 </resources>

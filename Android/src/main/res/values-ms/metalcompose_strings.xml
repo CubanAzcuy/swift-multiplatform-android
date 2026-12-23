@@ -54,4 +54,7 @@
     <string name="switch_role">"Tukar"</string>
     <string name="tab">"Tab"</string>
     <string name="template_percent">"Peratus %1$d."</string>
+    <string name="m3c_floating_toolbar_collapse">"Kuncupkan bar alat"</string>
+    <string name="m3c_floating_toolbar_expand">"Kembangkan bar alat"</string>
+    <string name="m3c_wide_navigation_rail_close_rail">"Tutup rel"</string>
 </resources>

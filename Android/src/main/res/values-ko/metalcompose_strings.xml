@@ -54,4 +54,7 @@
     <string name="switch_role">"스위치"</string>
     <string name="tab">"탭"</string>
     <string name="template_percent">"%1$d퍼센트"</string>
+    <string name="m3c_floating_toolbar_collapse">"툴바 접기"</string>
+    <string name="m3c_floating_toolbar_expand">"툴바 펼치기"</string>
+    <string name="m3c_wide_navigation_rail_close_rail">"레일 닫기"</string>
 </resources>

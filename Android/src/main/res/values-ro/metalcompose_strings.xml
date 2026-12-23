@@ -54,4 +54,7 @@
     <string name="switch_role">"Comută"</string>
     <string name="tab">"Filă"</string>
     <string name="template_percent">"%1$d %%."</string>
+    <string name="m3c_floating_toolbar_collapse">"Restrânge bara de instrumente"</string>
+    <string name="m3c_floating_toolbar_expand">"Extinde bara de instrumente"</string>
+    <string name="m3c_wide_navigation_rail_close_rail">"Închide bara"</string>
 </resources>

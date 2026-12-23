@@ -54,4 +54,7 @@
     <string name="switch_role">"เปลี่ยน"</string>
     <string name="tab">"แท็บ"</string>
     <string name="template_percent">"%1$d เปอร์เซ็นต์"</string>
+    <string name="m3c_floating_toolbar_collapse">"ยุบแถบเครื่องมือ"</string>
+    <string name="m3c_floating_toolbar_expand">"ขยายแถบเครื่องมือ"</string>
+    <string name="m3c_wide_navigation_rail_close_rail">"ปิดแถบข้าง"</string>
 </resources>

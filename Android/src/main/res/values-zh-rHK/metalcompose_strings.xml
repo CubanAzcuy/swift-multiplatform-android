@@ -54,4 +54,7 @@
     <string name="switch_role">"按鈕裝置"</string>
     <string name="tab">"分頁"</string>
     <string name="template_percent">"百分之 %1$d。"</string>
+    <string name="m3c_floating_toolbar_collapse">"收埋工具列"</string>
+    <string name="m3c_floating_toolbar_expand">"打展工具列"</string>
+    <string name="m3c_wide_navigation_rail_close_rail">"閂咗個欄"</string>
 </resources>

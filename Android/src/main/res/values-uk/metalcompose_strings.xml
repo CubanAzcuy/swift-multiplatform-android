@@ -54,4 +54,7 @@
     <string name="switch_role">"Перемикач"</string>
     <string name="tab">"Вкладка"</string>
     <string name="template_percent">"Відсотків: %1$d."</string>
+    <string name="m3c_floating_toolbar_collapse">"Згорнути панель інструментів"</string>
+    <string name="m3c_floating_toolbar_expand">"Розгорнути панель інструментів"</string>
+    <string name="m3c_wide_navigation_rail_close_rail">"Закрити панель"</string>
 </resources>

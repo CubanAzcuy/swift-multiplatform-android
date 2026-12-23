@@ -54,4 +54,7 @@
     <string name="switch_role">"ປຸ່ມກົດ"</string>
     <string name="tab">"ແຖບ"</string>
     <string name="template_percent">"%1$d ເປີ​ເຊັນ."</string>
+    <string name="m3c_floating_toolbar_collapse">"ຫຍໍ້ແຖບ​ເຄື່ອງ​ມືລົງ"</string>
+    <string name="m3c_floating_toolbar_expand">"ຂະຫຍາຍແຖບເຄື່ອງມື"</string>
+    <string name="m3c_wide_navigation_rail_close_rail">"ປິດແຖບຂ້າງ"</string>
 </resources>

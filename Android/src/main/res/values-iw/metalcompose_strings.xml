@@ -54,4 +54,7 @@
     <string name="switch_role">"מתג"</string>
     <string name="tab">"כרטיסייה"</string>
     <string name="template_percent">"%1$d אחוזים."</string>
+    <string name="m3c_floating_toolbar_collapse">"כיווץ סרגל הכלים"</string>
+    <string name="m3c_floating_toolbar_expand">"הרחבת סרגל הכלים"</string>
+    <string name="m3c_wide_navigation_rail_close_rail">"סגירה של פס הניווט"</string>
 </resources>

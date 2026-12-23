@@ -54,4 +54,7 @@
     <string name="switch_role">"Anahtar"</string>
     <string name="tab">"Sekme"</string>
     <string name="template_percent">"Yüzde %1$d."</string>
+    <string name="m3c_floating_toolbar_collapse">"Araç çubuğunu daralt"</string>
+    <string name="m3c_floating_toolbar_expand">"Araç çubuğunu genişlet"</string>
+    <string name="m3c_wide_navigation_rail_close_rail">"Sütunu kapat"</string>
 </resources>

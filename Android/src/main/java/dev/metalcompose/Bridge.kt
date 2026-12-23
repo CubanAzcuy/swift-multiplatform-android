@@ -219,7 +219,9 @@ object Bridge {
     private fun context() = host?.context ?: app!!
     /** A label by its name in the string resources; null when there is none. */
     @JvmStatic fun string(name: String): String? {
-        val c = context(); val id = c.resources.getIdentifier(name, "string", c.packageName)
+        // "android:copy" is one of the system's own.
+        val system = name.startsWith("android:")
+        val c = context(); val id = c.resources.getIdentifier(if (system) name.substring(8) else name, "string", if (system) "android" else c.packageName)
         return if (id == 0) null else c.resources.getString(id)
     }
     @JvmStatic fun createImage(w: Int, h: Int, config: Int, hasAlpha: Boolean, pixels: IntArray?) = AndroidImageBitmaps.create(w, h, config, hasAlpha, pixels)

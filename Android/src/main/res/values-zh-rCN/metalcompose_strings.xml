@@ -54,4 +54,7 @@
     <string name="switch_role">"开关"</string>
     <string name="tab">"标签页"</string>
     <string name="template_percent">"百分之 %1$d。"</string>
+    <string name="m3c_floating_toolbar_collapse">"收起工具栏"</string>
+    <string name="m3c_floating_toolbar_expand">"展开工具栏"</string>
+    <string name="m3c_wide_navigation_rail_close_rail">"关闭此栏"</string>
 </resources>

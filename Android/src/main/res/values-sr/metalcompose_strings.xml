@@ -54,4 +54,7 @@
     <string name="switch_role">"Прекидач"</string>
     <string name="tab">"Картица"</string>
     <string name="template_percent">"%1$d посто."</string>
+    <string name="m3c_floating_toolbar_collapse">"Скупите траку с алаткама"</string>
+    <string name="m3c_floating_toolbar_expand">"Проширите траку с алаткама"</string>
+    <string name="m3c_wide_navigation_rail_close_rail">"Затворите траку"</string>
 </resources>

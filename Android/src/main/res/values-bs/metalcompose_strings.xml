@@ -54,4 +54,7 @@
     <string name="switch_role">"Promijeni"</string>
     <string name="tab">"Kartica"</string>
     <string name="template_percent">"%1$d posto."</string>
+    <string name="m3c_floating_toolbar_collapse">"Sužavanje alatne trake"</string>
+    <string name="m3c_floating_toolbar_expand">"Proširivanje alatne trake"</string>
+    <string name="m3c_wide_navigation_rail_close_rail">"Zatvaranje trake"</string>
 </resources>

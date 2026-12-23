@@ -54,4 +54,7 @@
     <string name="switch_role">"स्विच"</string>
     <string name="tab">"टॅब"</string>
     <string name="template_percent">"%1$d टक्के."</string>
+    <string name="m3c_floating_toolbar_collapse">"टूलबार कोलॅप्स करा"</string>
+    <string name="m3c_floating_toolbar_expand">"टूलबारचा विस्तार करा"</string>
+    <string name="m3c_wide_navigation_rail_close_rail">"रेल बंद करा"</string>
 </resources>

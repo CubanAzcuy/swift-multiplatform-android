@@ -54,4 +54,7 @@
     <string name="switch_role">"Switch"</string>
     <string name="tab">"ట్యాబ్"</string>
     <string name="template_percent">"%1$d శాతం."</string>
+    <string name="m3c_floating_toolbar_collapse">"టూల్‌బార్‌ను కుదించండి"</string>
+    <string name="m3c_floating_toolbar_expand">"టూల్‌బార్‌ను విస్తరించండి"</string>
+    <string name="m3c_wide_navigation_rail_close_rail">"రైలును మూసివేయండి"</string>
 </resources>

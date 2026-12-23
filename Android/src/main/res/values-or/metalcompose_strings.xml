@@ -54,4 +54,7 @@
     <string name="switch_role">"ସ୍ୱିଚ କରନ୍ତୁ"</string>
     <string name="tab">"ଟାବ୍"</string>
     <string name="template_percent">"ଶତକଡ଼ା %1$d।"</string>
+    <string name="m3c_floating_toolbar_collapse">"ଟୁଲବାରକୁ ସଙ୍କୁଚିତ କରନ୍ତୁ"</string>
+    <string name="m3c_floating_toolbar_expand">"ଟୁଲବାରକୁ ବିସ୍ତାର କରନ୍ତୁ"</string>
+    <string name="m3c_wide_navigation_rail_close_rail">"ରେଲ ବନ୍ଦ କରନ୍ତୁ"</string>
 </resources>

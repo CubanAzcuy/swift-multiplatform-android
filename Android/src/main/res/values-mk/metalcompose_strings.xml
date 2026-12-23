@@ -54,4 +54,7 @@
     <string name="switch_role">"Прекинувач"</string>
     <string name="tab">"Картичка"</string>
     <string name="template_percent">"%1$d проценти."</string>
+    <string name="m3c_floating_toolbar_collapse">"Собери го алатникот"</string>
+    <string name="m3c_floating_toolbar_expand">"Прошири го алатникот"</string>
+    <string name="m3c_wide_navigation_rail_close_rail">"Затворање на шината"</string>
 </resources>

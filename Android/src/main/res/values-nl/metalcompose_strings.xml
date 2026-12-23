@@ -54,4 +54,7 @@
     <string name="switch_role">"Overschakelen"</string>
     <string name="tab">"Tabblad"</string>
     <string name="template_percent">"%1$d procent."</string>
+    <string name="m3c_floating_toolbar_collapse">"Werkbalk samenvouwen"</string>
+    <string name="m3c_floating_toolbar_expand">"Werkbalk uitvouwen"</string>
+    <string name="m3c_wide_navigation_rail_close_rail">"Rail sluiten"</string>
 </resources>

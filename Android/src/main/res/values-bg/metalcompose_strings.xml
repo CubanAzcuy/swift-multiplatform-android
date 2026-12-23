@@ -54,4 +54,7 @@
     <string name="switch_role">"Превключване"</string>
     <string name="tab">"Раздел"</string>
     <string name="template_percent">"%1$d процента."</string>
+    <string name="m3c_floating_toolbar_collapse">"Свиване на лентата с инструменти"</string>
+    <string name="m3c_floating_toolbar_expand">"Разгъване на лентата с инструменти"</string>
+    <string name="m3c_wide_navigation_rail_close_rail">"Затваряне на лентата"</string>
 </resources>

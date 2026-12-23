@@ -54,4 +54,7 @@
     <string name="switch_role">"Εναλλαγή"</string>
     <string name="tab">"Καρτέλα"</string>
     <string name="template_percent">"%1$d τοις εκατό."</string>
+    <string name="m3c_floating_toolbar_collapse">"Σύμπτυξη γραμμής εργαλείων"</string>
+    <string name="m3c_floating_toolbar_expand">"Ανάπτυξη γραμμής εργαλείων"</string>
+    <string name="m3c_wide_navigation_rail_close_rail">"Κλείσιμο στήλης"</string>
 </resources>

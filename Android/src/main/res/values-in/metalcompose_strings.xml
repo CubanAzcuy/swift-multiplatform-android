@@ -54,4 +54,7 @@
     <string name="switch_role">"Alihkan"</string>
     <string name="tab">"Tab"</string>
     <string name="template_percent">"%1$d persen."</string>
+    <string name="m3c_floating_toolbar_collapse">"Ciutkan toolbar"</string>
+    <string name="m3c_floating_toolbar_expand">"Luaskan toolbar"</string>
+    <string name="m3c_wide_navigation_rail_close_rail">"Tutup kolom samping"</string>
 </resources>

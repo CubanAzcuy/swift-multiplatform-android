@@ -54,4 +54,7 @@
     <string name="switch_role">"切換鈕"</string>
     <string name="tab">"Tab 鍵"</string>
     <string name="template_percent">"百分之 %1$d。"</string>
+    <string name="m3c_floating_toolbar_collapse">"收合工具列"</string>
+    <string name="m3c_floating_toolbar_expand">"展開工具列"</string>
+    <string name="m3c_wide_navigation_rail_close_rail">"關閉邊欄"</string>
 </resources>

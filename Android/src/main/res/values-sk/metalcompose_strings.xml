@@ -54,4 +54,7 @@
     <string name="switch_role">"Prepnúť"</string>
     <string name="tab">"Karta"</string>
     <string name="template_percent">"%1$d %%"</string>
+    <string name="m3c_floating_toolbar_collapse">"Zbaliť panel s nástrojmi"</string>
+    <string name="m3c_floating_toolbar_expand">"Rozbaliť panel s nástrojmi"</string>
+    <string name="m3c_wide_navigation_rail_close_rail">"Zavrieť pruh"</string>
 </resources>
