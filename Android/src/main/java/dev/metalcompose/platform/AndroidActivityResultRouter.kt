@@ -65,7 +65,8 @@ class AndroidActivityResultRouter {
             return PlatformBridge.nativeLauncherResult(key, PlatformBridge.failure("unsupported", "No launcher for $contractId"))
         }
         runCatching { launcher.launch(bridged.input(context, BinaryValue.decode(payload))) }
-            .onFailure { PlatformBridge.nativeLauncherResult(key, PlatformBridge.failure("launch", it.message)) }
+            // A SecurityException: the app declares the camera and may not use it yet. The same word as on Apple's platforms.
+            .onFailure { PlatformBridge.nativeLauncherResult(key, PlatformBridge.failure(if (it is SecurityException) "denied" else "launch", it.message)) }
     }
 
     private companion object { const val STATE = "dev.metalcompose.platform.launchers" }
