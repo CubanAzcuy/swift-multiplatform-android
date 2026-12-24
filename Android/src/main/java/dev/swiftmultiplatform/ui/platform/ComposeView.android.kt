@@ -1,0 +1,763 @@
+/*
+ * Copyright 2020 The Android Open Source Project
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *      http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+// Modified for SwiftMultiplatform: one view does the work of ComposeView and AndroidComposeView. It replays what Swift drew and passes on input, size,
+// insets, lifecycle and saved state; the tree itself is in Swift.
+package dev.swiftmultiplatform
+
+import androidx.customview.poolingcontainer.addPoolingContainerListener
+import androidx.customview.poolingcontainer.isWithinPoolingContainer
+import kotlin.math.roundToInt
+import dev.swiftmultiplatform.foundation.text.selection.AndroidTextFieldOverlays
+import dev.swiftmultiplatform.ui.graphics.AndroidImageBitmaps
+import dev.swiftmultiplatform.ui.autofill.AndroidAutofillManager
+
+import android.content.Context
+import dev.swiftmultiplatform.haze.Haze
+import dev.swiftmultiplatform.haze.HazeGlass
+import android.os.Build
+import android.graphics.*
+import android.text.BoringLayout
+import android.text.Layout
+import android.text.TextDirectionHeuristics
+import android.text.StaticLayout
+import android.text.TextPaint
+import android.text.SpannableString
+import android.text.Spanned
+import android.text.TextUtils
+import android.text.style.*
+import android.util.SparseArray
+import android.view.MotionEvent
+import android.view.View
+import android.view.ViewGroup
+import android.view.KeyEvent
+import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputConnection
+import android.view.inputmethod.InputMethodManager
+import dev.swiftmultiplatform.foundation.text.input.internal.*
+import dev.swiftmultiplatform.ui.text.android.selection.*
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import kotlin.math.ceil
+
+/** Android's side of Compose's AndroidComposeView: hosts, replays the list, forwards touch. No UI logic. */
+class ComposeView @JvmOverloads constructor(context: Context, attrs: android.util.AttributeSet? = null) : ViewGroup(context, attrs) {
+    private class Layer(val id: Int, val owner: ComposeView) {
+        var animates = false; val redraw = { owner.animate(this) }
+        var parent: Layer? = null; var raised = false; var queued = false; var cut: Path? = null; var partClip = false
+        /** The last frame in which something in it changed. */
+        var changed = 0; var hazes: ArrayList<Haze>? = null
+        val node = RenderNode("l$id"); val outline = Outline().apply { alpha = 1f }     // starts at 0, which casts no shadow
+        /** Kept because Android discards a RenderNode's drawing once it leaves the tree; a reused row must be recorded again. */
+        var commands = IntArray(0); val texts = SparseArray<Layout>(); val images = SparseArray<Bitmap>(); val children = ArrayList<Layer>()
+    }
+    private var buffer = ByteBuffer.allocateDirect(256 * 1024).order(ByteOrder.nativeOrder())
+    private var w = buffer.asIntBuffer()
+    companion object {
+        /** By Swift's layer numbers, for all views: Swift says once that a layer is gone, to whichever view draws next. */
+        private val layers = SparseArray<Layer>()
+    }
+    val number = Bridge.nextViewNumber()
+    /** The name the content was given in Swift (`ComposeApp.setContent("name")`); empty for the app's own. */
+    private var screen = attrs?.let { a -> context.obtainStyledAttributes(a, dev.swiftmultiplatform.R.styleable.ComposeView).run { val s = getString(dev.swiftmultiplatform.R.styleable.ComposeView_screen); recycle(); s } } ?: ""
+    /** Shows another of the app's screens, as AbstractComposeView's setContent. */
+    fun setContent(name: String) {
+        if (name == screen) return
+        screen = name; savedState = null
+        if (started) { end(); savedState = null; requestLayout() }
+    }
+    /** Ends the content here; it starts again at the next layout. */
+    fun disposeComposition() = end()
+    val holders = SparseArray<ViewHolder>()
+    private val natives = NativeViews(context)
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.DITHER_FLAG or Paint.FILTER_BITMAP_FLAG)
+    private val path = Path()
+    private val matrix = Matrix(); private val m9 = FloatArray(9)
+    private var wanted = true
+    internal var started = false
+        private set
+    /**
+     * The first frame is late while Android sets up the GPU. Asking for the second before the first is handed over
+     * leaves the app one buffer ahead of the screen for as long as something animates ("buffer stuffing").
+     */
+    private var holding = false
+    // For the checks.
+    val swiftNs = ArrayList<Long>(); val replayNs = ArrayList<Long>(); val recorded = ArrayList<Int>(); val propsChanged = ArrayList<Int>()
+    val stages = ArrayList<IntArray>()
+
+    init {
+        setWillNotDraw(false); clipChildren = false; addView(natives); Bridge.logIfDebuggable(context); importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_YES
+        // ViewCompositionStrategy's default: a pooling container, a RecyclerView for one, ends the content when it lets the view go.
+        addPoolingContainerListener { end() }
+    }
+
+    internal val ripples = dev.swiftmultiplatform.material.ripple.Ripples(dev.swiftmultiplatform.material.ripple.RippleContainer(context).also { addView(it) })
+    internal val accessibility = AndroidComposeViewAccessibilityDelegateCompat(this)
+    /** Accessibility on without an accessibility service, for tests. */
+    var forceAccessibilityForTesting by accessibility::forceServicesForTesting
+    override fun getAccessibilityNodeProvider(): android.view.accessibility.AccessibilityNodeProvider = accessibility
+    internal inline fun <T> mine(block: () -> T): T = Bridge.on(this, block)
+    override fun dispatchHoverEvent(e: MotionEvent): Boolean = mine {
+        if (accessibility.dispatchHoverEvent(e)) return@mine true
+        if (started && e.getToolType(0) == MotionEvent.TOOL_TYPE_MOUSE) Bridge.mouse(if (e.actionMasked == MotionEvent.ACTION_HOVER_EXIT) 2 else 1, e.x, e.y, 0f, 0f, 0f, 0f)
+        super.dispatchHoverEvent(e)
+    }
+    override fun onGenericMotionEvent(e: MotionEvent): Boolean = mine {
+        if (started && e.actionMasked == MotionEvent.ACTION_SCROLL && e.isFromSource(android.view.InputDevice.SOURCE_CLASS_POINTER)) {
+            val c = android.view.ViewConfiguration.get(context)
+            if (Bridge.mouse(0, e.x, e.y, e.getAxisValue(MotionEvent.AXIS_HSCROLL), e.getAxisValue(MotionEvent.AXIS_VSCROLL), c.scaledHorizontalScrollFactor, c.scaledVerticalScrollFactor)) return@mine true
+        }
+        super.onGenericMotionEvent(e)
+    }
+    override fun onResolvePointerIcon(e: MotionEvent, pointerIndex: Int): android.view.PointerIcon? = mine {
+        val type = if (!started) 0 else when (Bridge.pointerIcon(e.getX(pointerIndex), e.getY(pointerIndex))) {
+            1 -> android.view.PointerIcon.TYPE_TEXT; 2 -> android.view.PointerIcon.TYPE_HAND; 3 -> android.view.PointerIcon.TYPE_CROSSHAIR; else -> 0
+        }
+        if (type != 0) android.view.PointerIcon.getSystemIcon(context, type) else super.onResolvePointerIcon(e, pointerIndex)
+    }
+    private var semanticsBuffer: ByteBuffer? = null
+    /** Swift's current semantics tree, or null before the first frame. */
+    fun readSemantics(): java.nio.IntBuffer? = mine {
+        if (!started) return@mine null
+        var b = semanticsBuffer ?: ByteBuffer.allocateDirect(64 * 1024).order(ByteOrder.nativeOrder())
+        var n = Bridge.semantics(b)
+        if (n < 0) { b = ByteBuffer.allocateDirect(-n * 8).order(ByteOrder.nativeOrder()); n = Bridge.copy(b) }
+        semanticsBuffer = b
+        b.asIntBuffer().apply { limit(n) }
+    }
+
+    fun host(id: Int, v: View) { val h = ViewHolder(context, v, this, id); h.layoutDirection = layoutDirection; holders.put(id, h); natives.addView(h); h.requestApplyInsets() }
+    fun unhost(id: Int) { val h = holders[id] ?: return; if (h.hasFocus()) h.clearFocus(); holders.remove(id); h.removeAllViews(); natives.removeView(h) }
+    /** The touch that Swift is being told about. */
+    private var touching: MotionEvent? = null
+    fun touchView(id: Int, cancel: Boolean): Boolean { val h = holders[id] ?: return false; return h.touch(touching ?: return false, cancel) }
+    /** A native view took the focus: a Swift text field gives it up. */
+    override fun requestChildFocus(child: View, focused: View) { if (started) mine { if (Bridge.hasField()) Bridge.clearFocus() }; super.requestChildFocus(child, focused) }
+    /** A field of this view gives up the focus when another view takes it. */
+    override fun onFocusChanged(gain: Boolean, direction: Int, previous: Rect?) {
+        super.onFocusChanged(gain, direction, previous)
+        if (!gain && started && !hasFocus()) mine { if (Bridge.hasField()) Bridge.clearFocus() }
+    }
+    fun swiftWantsFrame() { if (!wanted) { wanted = true; if (!holding) postInvalidateOnAnimation() } }
+
+    override fun onMeasure(ws: Int, hs: Int) { setMeasuredDimension(MeasureSpec.getSize(ws), MeasureSpec.getSize(hs)); natives.measure(ws, hs) }
+    override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
+        natives.layout(0, 0, r - l, b - t)
+        if (r <= l || b <= t) return
+        if (!started) {
+            started = true; Bridge.started(this)
+            mine {
+                writeWindow(r - l, b - t); Bridge.start(number, screen, activity?.let { ActivityStores.of(it) } ?: 0, Bridge.text, savedState); savedState = null
+                Bridge.lifecycle(lifecycle); insetsListener.send()
+            }
+            wanted = true; holdUntilCommitted(); invalidate()
+        } else if (changed) sendWindow(r - l, b - t)
+    }
+
+    // The window: size and settings, insets, lifecycle, saved state, Back.
+    private fun writeWindow(w: Int, h: Int) {
+        val c = resources.configuration; val m = accessibility.manager
+        var f = 0
+        if (c.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK == android.content.res.Configuration.UI_MODE_NIGHT_YES) f = f or 1
+        if (c.layoutDirection == LAYOUT_DIRECTION_RTL) f = f or 2
+        if (hasWindowFocus() || !isAttachedToWindow) f = f or 4
+        if (m.isEnabled && m.isTouchExplorationEnabled) f = f or 8
+        if (m.isEnabled && !m.isTouchExplorationEnabled) f = f or 16
+        if (!android.animation.ValueAnimator.areAnimatorsEnabled()) f = f or 32
+        if (Build.VERSION.SDK_INT >= 31 && c.fontWeightAdjustment in 1..1000) f = f or 64
+        if (android.provider.Settings.System.getInt(context.contentResolver, android.provider.Settings.System.TEXT_SHOW_PASSWORD, 1) != 0) f = f or 256
+        if (hasKeyboardAndMouse()) f = f or 128
+        if (!isInTouchMode) f = f or 512
+        val dialog = resources.getIdentifier("config_prefDialogWidth", "dimen", "android")
+        Bridge.writeWindow(w, h, resources.displayMetrics.density, c.fontScale, f, if (dialog != 0) resources.getDimensionPixelSize(dialog) else Math.round(320 * resources.displayMetrics.density), folds.words())
+    }
+    private val folds = dev.swiftmultiplatform.window.FoldingFeatures(this) { sendWindow() }
+    private val inputManager get() = context.getSystemService(android.hardware.input.InputManager::class.java)
+    private val inputDevices = object : android.hardware.input.InputManager.InputDeviceListener {
+        override fun onInputDeviceAdded(id: Int) = sendWindow()
+        override fun onInputDeviceRemoved(id: Int) = sendWindow()
+        override fun onInputDeviceChanged(id: Int) = sendWindow()
+    }
+    /** material3's PrecisionPointer: real devices only, and a drawing tablet is no mouse. */
+    private fun hasKeyboardAndMouse(): Boolean {
+        var keyboard = false; var mouse = false
+        for (id in android.view.InputDevice.getDeviceIds()) {
+            val d = android.view.InputDevice.getDevice(id) ?: continue
+            if (d.isVirtual) continue
+            if (d.supportsSource(android.view.InputDevice.SOURCE_KEYBOARD) && d.keyboardType == android.view.InputDevice.KEYBOARD_TYPE_ALPHABETIC) keyboard = true
+            if (d.supportsSource(android.view.InputDevice.SOURCE_MOUSE) && !d.supportsSource(android.view.InputDevice.SOURCE_STYLUS)) mouse = true
+        }
+        return keyboard && mouse
+    }
+    /** Compose's InputModeManager follows this. */
+    private val touchMode = android.view.ViewTreeObserver.OnTouchModeChangeListener { sendWindow() }
+    private fun sendWindow(w: Int = width, h: Int = height) { if (started && w > 0 && h > 0) mine { writeWindow(w, h); Bridge.update() } }
+    override fun onConfigurationChanged(c: android.content.res.Configuration) {
+        super.onConfigurationChanged(c); sendWindow()
+        // enableEdgeToEdge's own listener puts the phone's theme back on a turn; what the app chose comes after it.
+        if (darkBarIcons != null) post { applyBarIcons() }
+    }
+    /** What the app chose with setDarkSystemBarIcons; null while it follows the phone. */
+    private var darkBarIcons: Boolean? = null
+    private fun applyBarIcons() {        // dark icons in the system bars, for a light app
+        val dark = darkBarIcons ?: return
+        val w = (context as? android.app.Activity)?.window ?: return
+        if (Build.VERSION.SDK_INT >= 30) w.insetsController?.setSystemBarsAppearance(if (dark) LIGHT_BARS else 0, LIGHT_BARS)
+        else @Suppress("DEPRECATION") { val f = SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR; val v = w.decorView; v.systemUiVisibility = if (dark) v.systemUiVisibility or f else v.systemUiVisibility and f.inv() }
+    }
+    override fun onWindowFocusChanged(has: Boolean) {
+        super.onWindowFocusChanged(has)
+        if (has && lifecycle < 3) lifecycle = 3        // a view added to a running activity has seen none of its calls
+        sendWindow()
+    }
+
+    private val insetsListener = InsetsListener(this)
+    internal fun sendInsets(values: IntArray) { if (started) mine { Bridge.writeWords(values); Bridge.insets() } }
+
+    /** Under a dialog the bars' icons are light, as Compose's dialog window makes them. */
+    private var iconsBefore = -1
+    private fun updateBarIcons() {
+        if (Build.VERSION.SDK_INT < 30) return
+        val c = windowInsetsController ?: return; val dialog = Bridge.hasDialog()
+        if (dialog && iconsBefore < 0) { iconsBefore = c.systemBarsAppearance; c.setSystemBarsAppearance(0, LIGHT_BARS) }
+        else if (!dialog && iconsBefore >= 0) { c.setSystemBarsAppearance(iconsBefore and LIGHT_BARS, LIGHT_BARS); iconsBefore = -1 }
+    }
+
+    private var frameWatch: android.view.Window.OnFrameMetricsAvailableListener? = null
+    internal fun watchFrames(on: Boolean) {
+        val window = activity?.window ?: return
+        frameWatch?.let { window.removeOnFrameMetricsAvailableListener(it); frameWatch = null }
+        if (!on) return
+        val watch = android.view.Window.OnFrameMetricsAvailableListener { _, m, _ ->
+            val new = Build.VERSION.SDK_INT >= 31
+            if (started) mine { Bridge.frameShown(m.getMetric(android.view.FrameMetrics.INTENDED_VSYNC_TIMESTAMP), m.getMetric(android.view.FrameMetrics.TOTAL_DURATION),
+                if (new) m.getMetric(android.view.FrameMetrics.GPU_DURATION) else 0, if (new) m.getMetric(android.view.FrameMetrics.DEADLINE) else 0, display?.refreshRate ?: 60f) }
+        }
+        window.addOnFrameMetricsAvailableListener(watch, android.os.Handler(android.os.Looper.getMainLooper()))
+        frameWatch = watch
+    }
+
+    private var savedState: ByteArray? = null
+    private class Saved(val state: android.os.Parcelable?, val swift: ByteArray?) : android.os.Parcelable {
+        override fun describeContents() = 0
+        override fun writeToParcel(p: android.os.Parcel, flags: Int) { p.writeParcelable(state, flags); p.writeByteArray(swift) }
+        companion object {
+            @JvmField val CREATOR = object : android.os.Parcelable.ClassLoaderCreator<Saved> {
+                @Suppress("DEPRECATION") override fun createFromParcel(p: android.os.Parcel, l: ClassLoader?) = Saved(p.readParcelable(l ?: Saved::class.java.classLoader), p.createByteArray())
+                override fun createFromParcel(p: android.os.Parcel) = createFromParcel(p, null)
+                override fun newArray(n: Int) = arrayOfNulls<Saved>(n)
+            }
+        }
+    }
+    /** `rememberSaveable`. Android only asks views that have an id. */
+    override fun onSaveInstanceState(): android.os.Parcelable = Saved(super.onSaveInstanceState(), if (started) mine { Bridge.save() } else savedState)
+    override fun onRestoreInstanceState(s: android.os.Parcelable?) {
+        if (s is Saved) { super.onRestoreInstanceState(s.state); savedState = s.swift } else super.onRestoreInstanceState(s)
+    }
+
+    private val activity: android.app.Activity? = generateSequence(context) { (it as? android.content.ContextWrapper)?.baseContext }.filterIsInstance<android.app.Activity>().firstOrNull()
+    /** 1 made, 2 started, 3 resumed. Outside an activity the content is always resumed. */
+    private var lifecycle = if (activity == null) 3 else 1
+        set(v) { field = v; if (started) mine { Bridge.lifecycle(v) } }
+    private val watch = object : android.app.Application.ActivityLifecycleCallbacks {
+        override fun onActivityCreated(a: android.app.Activity, b: android.os.Bundle?) {}
+        override fun onActivityStarted(a: android.app.Activity) { if (a === activity) lifecycle = 2 }
+        override fun onActivityResumed(a: android.app.Activity) { if (a === activity) lifecycle = 3 }
+        override fun onActivityPaused(a: android.app.Activity) { if (a === activity) lifecycle = 2 }
+        override fun onActivityStopped(a: android.app.Activity) { if (a === activity) lifecycle = 1 }
+        override fun onActivitySaveInstanceState(a: android.app.Activity, b: android.os.Bundle) {}
+        override fun onActivityDestroyed(a: android.app.Activity) { if (a === activity) a.application.unregisterActivityLifecycleCallbacks(this) }
+    }
+    // Registered from the start: the view joins its window only after the activity has resumed.
+    init { activity?.application?.registerActivityLifecycleCallbacks(watch) }
+
+    /** For an activity of your own: call it from `onBackPressed`. False when the content has no use for Back. */
+    fun goBack() = started && mine { Bridge.goBack() }
+    /** Android 13 and later ask in advance who takes Back; before that it comes as a key. */
+    private var backCallback: Any? = null
+    private fun updateBack(can: Boolean = started && mine { Bridge.canGoBack() }) {
+        if (Build.VERSION.SDK_INT < 33) return
+        val d = findOnBackInvokedDispatcher() ?: return
+        val old = backCallback as android.window.OnBackInvokedCallback?
+        if (can && old == null) backCallback = newBackCallback().also { d.registerOnBackInvokedCallback(android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, it) }
+        else if (!can && old != null) { d.unregisterOnBackInvokedCallback(old); backCallback = null }
+    }
+
+    /** Android 14 and later also tell how far the back gesture is. */
+    private fun newBackCallback(): android.window.OnBackInvokedCallback {
+        if (Build.VERSION.SDK_INT < 34) return android.window.OnBackInvokedCallback { mine { Bridge.goBack() } }
+        return object : android.window.OnBackAnimationCallback {
+            override fun onBackStarted(e: android.window.BackEvent) { if (started) mine { Bridge.backStarted(e.touchX, e.touchY, e.progress, e.swipeEdge) } }
+            override fun onBackProgressed(e: android.window.BackEvent) { if (started) mine { Bridge.backProgressed(e.touchX, e.touchY, e.progress, e.swipeEdge) } }
+            override fun onBackCancelled() { if (started) mine { Bridge.backCancelled() } }
+            override fun onBackInvoked() { mine { Bridge.goBack() } }
+        }
+    }
+
+    private fun holdUntilCommitted() {
+        if (!holdFirstFrame || Build.VERSION.SDK_INT < 29) return
+        holding = true
+        viewTreeObserver.registerFrameCommitCallback { post { holding = false; if (wanted) postInvalidateOnAnimation() } }
+    }
+
+    private fun f(i: Int) = Float.fromBits(w.get(i))
+    private fun layer(id: Int) = layers[id] ?: Layer(id, this).also { layers.put(id, it) }
+
+    override fun dispatchDraw(canvas: Canvas) {
+        if (!started) return
+        mine { drawContent(canvas) }
+    }
+    private fun drawContent(canvas: Canvas) {
+        if (!wanted && animating.isNotEmpty()) stamp++
+        if (wanted) {
+            wanted = false
+            val t0 = System.nanoTime()
+            var n = Bridge.frame(buffer, t0)
+            if (n < 0) { buffer = ByteBuffer.allocateDirect(-n * 8).order(ByteOrder.nativeOrder()); w = buffer.asIntBuffer(); n = Bridge.copy(buffer) }
+            val t1 = System.nanoTime()
+            anyRecorded = false; stamp++
+            if (n > 0) replay(n)
+            if (anyRecorded) for (r in roots) restore(layer(r))
+            val t2 = System.nanoTime()
+            accessibility.onFrame(); textOverlays.onFrame(); updateBack(); updateBarIcons()
+            swiftNs += t1 - t0; replayNs += t2 - t1; recorded += if (n > 0) Bridge.stat(2) else 0; propsChanged += if (n > 0) Bridge.stat(3) else 0
+            stages += intArrayOf(Bridge.stat(4), Bridge.stat(5), Bridge.stat(6))
+            if (wanted && !holding) { postInvalidateOnAnimation() }
+        }
+        drawEdges()
+        if (returned) { returned = false; for (r in roots) restore(layer(r)) }
+        for (i in 0 until holders.size()) { val h = holders.valueAt(i); if (h.isLayoutRequested && h.width > 0) h.placeAt(h.left, h.top, h.width, h.height); if (h.dirty) changed(viewLayers[h.viewId]); h.recordIfNeeded() }
+        recordHazes()
+        for ((i, r) in roots.withIndex()) {
+            canvas.drawRenderNode(layer(r).node)
+            if (i == 0) drawChild(canvas, natives, drawingTime)      // popups and dialogs are above native views
+        }
+    }
+
+    /** Android throws away every RenderNode's drawing while the window is hidden, and Swift has nothing new to send on return. */
+    private var returned = false
+    override fun onWindowVisibilityChanged(visibility: Int) { super.onWindowVisibilityChanged(visibility); if (visibility == VISIBLE) { returned = true; invalidate() } }
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow(); returned = true; inputManager.registerInputDeviceListener(inputDevices, null); viewTreeObserver.addOnTouchModeChangeListener(touchMode)
+        activity?.let { folds.start(it) }
+        if (rootView.findFocus() == null) requestFocus()       // the first view in the window; a second one doesn't take it away
+        if (hasWindowFocus() && lifecycle < 3) lifecycle = 3
+        if (!started) requestLayout()
+        sendWindow(); invalidate()
+    }
+    override fun onVisibilityAggregated(isVisible: Boolean) { super.onVisibilityAggregated(isVisible); if (isVisible) { returned = true; invalidate() } }
+
+    /** The content's layer, then one for each open popup or dialog. */
+    private var roots = IntArray(0)
+    private var anyRecorded = false
+    var restored = 0
+    /** Records again whatever is back in the tree without its drawing (Compose does this in drawLayer). */
+    private fun restore(l: Layer) {
+        if (!l.node.hasDisplayList()) { record(l); restored++ }
+        for (i in l.children.indices) restore(l.children[i])
+    }
+    // Blurs (Haze). A layer drawn a second time doesn't tell Android when something inside it changes, so that is tracked here.
+    private val hazes = SparseArray<Haze>(); private val hazeOwners = SparseArray<Layer>(); private val viewLayers = SparseArray<Layer>()
+    private var stamp = 0
+    private fun changed(l: Layer?) { var p = l; while (p != null && p.changed != stamp) { p.changed = stamp; p = p.parent } }
+    private fun recordHazes() {
+        if (hazes.size() == 0 || Build.VERSION.SDK_INT < 31) return
+        for (i in 0 until hazes.size()) { val z = hazes.valueAt(i); if (z.dirty) findLoops(z, hazeOwners[z.id]) }
+        // One blur can lie in what another one blurs: go on until nothing more follows.
+        var left = List(hazes.size()) { hazes.valueAt(it) }
+        while (true) {
+            val now = left.filter { z -> z.dirty || !z.node.hasDisplayList() || (0 until z.sources).any { layers[z.source(it)]?.changed == stamp } }
+            if (now.isEmpty()) return
+            for (z in now) { recordHaze(z); changed(hazeOwners[z.id]) }
+            left = left - now.toSet()
+        }
+    }
+    private fun findLoops(z: Haze, owner: Layer?) {
+        z.left.clear()
+        for (i in 0 until z.sources) {
+            val seen = HashSet<Layer>()
+            fun holds(l: Layer): Boolean = l === owner || seen.add(l) && (l.children.any(::holds) || l.hazes?.any { h -> h !== z && (0 until h.sources).any { k -> h.source(k) !in h.left && layers[h.source(k)]?.let(::holds) == true } } == true)
+            if (!z.own && layers[z.source(i)]?.let(::holds) == true) z.left += z.source(i)
+        }
+    }
+    @android.annotation.TargetApi(31)
+    private fun recordHaze(z: Haze) {
+        z.dirty = false
+        z.node.setPosition(0, 0, z.width, z.height); z.setEffect(context)
+        val cv = z.node.beginRecording()
+        cv.scale(z.width / (z.r - z.l), z.height / (z.b - z.t)); cv.translate(-z.l, -z.t)
+        if (android.graphics.Color.alpha(z.background) > 0) cv.drawColor(z.background)
+        for (i in 0 until z.sources) {
+            val s = layers[z.source(i)]?.node ?: continue
+            if (z.source(i) in z.left) continue
+            cv.save(); cv.translate(z.sourceX(i) - s.left, z.sourceY(i) - s.top); cv.drawRenderNode(s); cv.restore()
+        }
+        z.node.endRecording()
+    }
+    private var c = IntArray(0)
+    private fun g(i: Int) = Float.fromBits(c[i])
+    private fun collect(l: Layer) {
+        l.texts.clear(); l.images.clear(); l.children.clear(); c = l.commands
+        val before = l.hazes; l.hazes = null
+        var i = 0
+        while (i < c.size) when (c[i]) {
+            10 -> i += 9
+            11 -> { val k = layer(c[i + 1]); k.parent = l; l.children += k; i += 2 }
+            12 -> { viewLayers.put(c[i + 1], l); i += 4 }
+            26 -> {
+                val z = hazes[c[i + 2]] ?: Haze(c[i + 2]).also { hazes.put(it.id, it) }
+                val words = c.copyOfRange(i + 2, i + 2 + c[i + 1])
+                if (!words.contentEquals(z.words)) { z.words = words; z.dirty = true }
+                if (z.own) for (k in 0 until z.sources) { val s = layer(z.source(k)); s.parent = l; l.children += s }
+                hazeOwners.put(z.id, l); (l.hazes ?: ArrayList<Haze>().also { l.hazes = it }) += z
+                i += 2 + c[i + 1]
+            }
+            13 -> { l.texts.put(c[i + 1], Bridge.layouts[c[i + 1]] ?: error("no text ${c[i + 1]}")); i += 5 }
+            14 -> i += 12
+            15 -> i += 1
+            17 -> i += 8 + c[i + 7]
+            18 -> i += 3 + c[i + 2]
+            19 -> i += 2
+            20 -> { if (c[i + 1] == 3) l.images.put(c[i + 4], AndroidImageBitmaps[c[i + 4]] ?: error("no image ${c[i + 4]}")); i += 8 + 2 * c[i + 3] }
+            21 -> i += 8
+            22 -> i += 11
+            23 -> i += 11 + c[i + 10]
+            24 -> { l.images.put(c[i + 1], AndroidImageBitmaps[c[i + 1]] ?: error("no image ${c[i + 1]}")); i += 14 + c[i + 13] }
+            25 -> i += 2
+            27 -> i += 2 + c[i + 1]
+            28 -> i += 2
+            else -> error("command ${c[i]}")
+        }
+        before?.let { drop(l, it) }
+    }
+
+    private fun drop(l: Layer, was: List<Haze>) { for (z in was) if (hazeOwners[z.id] === l && l.hazes?.contains(z) != true) { z.node.discardDisplayList(); hazes.remove(z.id); hazeOwners.remove(z.id) } }
+
+    private fun replay(count: Int) {
+        var i = 0
+        while (i < count) when (val op = w.get(i)) {
+            1 -> {
+                val l = layer(w.get(i + 1)); val n = l.node; changed(l)
+                val x = f(i + 2).toInt(); val y = f(i + 3).toInt(); val ww = f(i + 4).toInt(); val hh = f(i + 5).toInt()
+                n.setPosition(x, y, x + ww, y + hh)
+                n.translationX = f(i + 6); n.translationY = f(i + 7); n.scaleX = f(i + 8); n.scaleY = f(i + 9); n.rotationZ = f(i + 10)
+                n.pivotX = f(i + 11); n.pivotY = f(i + 12); n.alpha = f(i + 13); n.elevation = f(i + 15)
+                val clip = f(i + 14)
+                n.clipToBounds = clip == 0f
+                if (clip == -4f) {     // clipped to part of the layer: a carousel item's mask
+                    side.set(f(i + 16).toInt(), f(i + 17).toInt(), f(i + 18).toInt(), f(i + 19).toInt()); n.setClipRect(side)
+                    l.partClip = true
+                } else if (l.partClip) { n.setClipRect(null); l.partClip = false }
+                if (clip == -2f || clip == -3f) {     // a scroll container: room for shadows across the scroll axis
+                    val o = Math.round(30 * resources.displayMetrics.density); val ox = if (clip == -2f) o else 0; val oy = o - ox
+                    side.set(-ox, -oy, ww + ox, hh + oy); n.setClipRect(side)
+                }
+                val r = f(i + 16); val even = r >= 0 && r == f(i + 17) && r == f(i + 18) && r == f(i + 19)
+                var own: Path? = null
+                if (clip > 0 || n.elevation > 0) {        // a shadow falls from the outline, clipped or not
+                    if (even) l.outline.setRoundRect(0, 0, ww, hh, r) else {
+                        own = if (r.isNaN()) free!! else corners(ww.toFloat(), hh.toFloat(), i + 16)
+                        if (Build.VERSION.SDK_INT >= 30) l.outline.setPath(own) else if (own.isConvex) l.outline.setConvexPath(own) else l.outline.setEmpty()
+                    }
+                    l.outline.alpha = 1f; n.setOutline(l.outline)
+                    n.ambientShadowColor = w.get(i + 20); n.spotShadowColor = w.get(i + 21)
+                } else n.setOutline(null)
+                n.clipToOutline = clip > 0 && even
+                // Android can't clip to such an outline, so the drawing is clipped, as Compose does.
+                val cut = if (clip > 0) own else null
+                if ((cut != null || l.cut != null) && l.commands.isNotEmpty() && !l.queued) { l.queued = true; toRecord += l }
+                l.cut = cut
+                // A shadow is only drawn where the parent asked for it, so gaining or losing one records the parent again.
+                if (l.raised != n.elevation > 0) l.parent?.let { if (!it.queued) { it.queued = true; toRecord += it } }
+                i += 22
+            }
+            2 -> { val n = w.get(i + 2); val l = layer(w.get(i + 1)); val from = i + 3; l.commands = IntArray(n) { w.get(from + it) }; collect(l); changed(l); if (!l.queued) { l.queued = true; toRecord += l }; anyRecorded = true; i += 3 + n }
+            3 -> {
+                holders[w.get(i + 1)]?.let { h ->
+                    h.placeAt(f(i + 2).toInt(), f(i + 3).toInt(), f(i + 4).toInt(), f(i + 5).toInt())
+                }
+                i += 6
+            }
+            9 -> { val n = w.get(i + 2); val from = i + 3; if (Build.VERSION.SDK_INT >= 31) layer(w.get(i + 1)).node.setRenderEffect(Haze.layerEffect(IntArray(n) { w.get(from + it) })); i += 3 + n }
+            4 -> { layers[w.get(i + 1)]?.let { l -> l.hazes?.let { h -> l.hazes = null; l.owner.drop(l, h) }; l.node.discardDisplayList() }; layers.remove(w.get(i + 1)); i += 2 }
+            5 -> { Bridge.layouts.remove(w.get(i + 1)); Bridge.tops.delete(w.get(i + 1)); i += 2 }
+            7 -> { Bridge.pictures.remove(w.get(i + 1)); i += 2 }
+            10 -> { dev.swiftmultiplatform.foundation.OverscrollEffects.remove(w.get(i + 1)); i += 2 }
+            8 -> { val n = w.get(i + 1); c = IntArray(n + 1) { w.get(i + 1 + it) }; readPath(0); free = Path(path); i += 2 + n }
+            6 -> { val from = i + 2; roots = IntArray(w.get(i + 1)) { w.get(from + it) }; i = from + roots.size }
+            else -> error("op $op at $i of $count")
+        }
+        // After every property is in place: whether a child has a shadow decides how its parent draws it.
+        for (k in toRecord.indices) { toRecord[k].queued = false; record(toRecord[k]) }
+        toRecord.clear()
+    }
+    private val toRecord = ArrayList<Layer>()
+    private val side = Rect()
+    private val eight = FloatArray(8)
+    /** The free-form outline of the layer that comes next in the list. */
+    private var free: Path? = null
+    /** A rectangle with four radii from the list; a negative one cuts the corner off. */
+    private fun corners(ww: Float, hh: Float, at: Int): Path {
+        val a = f(at); val b = f(at + 1); val d = f(at + 2); val e = f(at + 3); val p = Path()
+        if (minOf(a, b, d, e) >= 0) { p.addRoundRect(0f, 0f, ww, hh, floatArrayOf(a, a, b, b, d, d, e, e), Path.Direction.CCW); return p }
+        p.moveTo(0f, -a); p.lineTo(-a, 0f); p.lineTo(ww + b, 0f); p.lineTo(ww, -b); p.lineTo(ww, hh + d); p.lineTo(ww + d, hh); p.lineTo(-e, hh); p.lineTo(0f, hh + e); p.close()
+        return p
+    }
+
+    private fun readPath(at: Int): Int {
+        path.rewind()
+        val end = at + 1 + c[at]; var i = at + 1
+        while (i < end) when (c[i]) {
+            0 -> { path.moveTo(g(i + 1), g(i + 2)); i += 3 }
+            1 -> { path.lineTo(g(i + 1), g(i + 2)); i += 3 }
+            2 -> { path.quadTo(g(i + 1), g(i + 2), g(i + 3), g(i + 4)); i += 5 }
+            3 -> { path.cubicTo(g(i + 1), g(i + 2), g(i + 3), g(i + 4), g(i + 5), g(i + 6)); i += 7 }
+            5 -> {
+                for (k in 0 until 4) { eight[2 * k] = g(i + 5 + k); eight[2 * k + 1] = eight[2 * k] }
+                path.addRoundRect(g(i + 1), g(i + 2), g(i + 3), g(i + 4), eight, Path.Direction.CCW); i += 9
+            }
+            else -> { path.close(); i += 1 }
+        }
+        return end
+    }
+
+    private fun gradient(i: Int): Shader = Haze.gradient(c, i)
+    private fun imageShader(l: Layer, i: Int): Shader {
+        fun tile(t: Int) = when (t) { 1 -> Shader.TileMode.REPEAT; 2 -> Shader.TileMode.MIRROR; 3 -> if (Build.VERSION.SDK_INT >= 31) Shader.TileMode.DECAL else Shader.TileMode.CLAMP; else -> Shader.TileMode.CLAMP }
+        val s = android.graphics.BitmapShader(l.images[c[i + 4]]!!, tile(c[i + 2] and 255), tile(c[i + 2] shr 8))
+        s.setLocalMatrix(Matrix().apply { setScale(g(i + 7), g(i + 7)); postTranslate(g(i + 5), g(i + 6)) })
+        return s
+    }
+
+    /** Draws a list of drawing commands (no layers or views in it) into [b]. */
+    internal fun drawInto(b: Bitmap, commands: IntArray) {
+        val outer = c; val l = Layer(-1, this); l.commands = commands; collect(l)
+        play(Canvas(b), l)
+        blend = null; paint.blendMode = null; c = outer
+    }
+    /** Layers whose edge effect moves: drawn again in the next frame, without Swift. */
+    private var animating = ArrayList<Layer>()
+    private fun animate(l: Layer) { if (!l.animates) { l.animates = true; animating += l; postInvalidateOnAnimation() } }
+    private fun drawEdges() {
+        if (animating.isEmpty()) return
+        val now = animating; animating = ArrayList()
+        for (l in now) { l.animates = false; if (layers[l.id] === l && l.node.hasDisplayList()) { changed(l); record(l) } }
+    }
+    private fun record(l0: Layer) {
+        val cv = l0.node.beginRecording(); c = l0.commands
+        l0.cut?.let { cv.clipPath(it) }
+        val edges = if (c.size > 1 && c[0] == 28) dev.swiftmultiplatform.foundation.OverscrollEffects[c[1]] else null
+        if (edges == null) play(cv, l0) else {
+            edges.onInvalidate = l0.redraw
+            if (edges.draw(cv, l0.node.width, l0.node.height) { play(it, l0) }) animate(l0)
+        }
+        l0.node.endRecording()
+    }
+    /** Vector images as Compose has them: drawn once into a bitmap of their size, one of only transparency when they have one colour, then tinted. */
+    private fun picture(cv: Canvas, l0: Layer, i: Int) {
+        val outer = c
+        val b = Bridge.pictures[outer[i + 1]] ?: Bitmap.createBitmap(outer[i + 2], outer[i + 3], if (outer[i + 4] != 0) Bitmap.Config.ALPHA_8 else Bitmap.Config.ARGB_8888).also {
+            it.density = Bitmap.DENSITY_NONE
+            c = outer.copyOfRange(i + 11, i + 11 + outer[i + 10]); play(Canvas(it), l0); c = outer
+            it.prepareToDraw(); Bridge.pictures.put(outer[i + 1], it)
+        }
+        val x = g(i + 5); val y = g(i + 6)
+        picturePaint.alpha = kotlin.math.round(g(i + 7) * 255).toInt()
+        picturePaint.colorFilter = if (outer[i + 8] != 0) android.graphics.BlendModeColorFilter(outer[i + 9], android.graphics.BlendMode.SRC_IN) else null
+        picturePaint.blendMode = blend
+        cv.drawBitmap(b, x, y, picturePaint)
+    }
+    /** AndroidCanvas.drawImageRect, with the paint as CanvasDrawScope sets it up. */
+    private fun image(cv: Canvas, b: Bitmap, i: Int) {
+        src.set(c[i + 2], c[i + 3], c[i + 4], c[i + 5]); dst.set(g(i + 6), g(i + 7), g(i + 8), g(i + 9))
+        imagePaint.alpha = kotlin.math.round(g(i + 10) * 255).toInt(); imagePaint.isFilterBitmap = c[i + 11] == 0; imagePaint.blendMode = blend
+        imagePaint.colorFilter = when (c[i + 12]) {
+            1 -> android.graphics.BlendModeColorFilter(c[i + 14], blendModes[c[i + 15]])
+            2 -> ColorMatrixColorFilter(FloatArray(20) { g(i + 14 + it) })
+            else -> null
+        }
+        cv.drawBitmap(b, src, dst, imagePaint)
+    }
+    private val src = Rect(); private val dst = RectF()
+    private val imagePaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.DITHER_FLAG or Paint.FILTER_BITMAP_FLAG)
+    private val blendModes = android.graphics.BlendMode.values()
+    /** The blend mode of the next drawings; null for the usual one. */
+    private var blend: android.graphics.BlendMode? = null
+    private val picturePaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    private fun play(cv: Canvas, l0: Layer) {
+        var i = 0
+        while (i < c.size) when (val op = c[i]) {
+            10 -> {
+                val r = g(i + 5); val stroke = g(i + 6)
+                paint.color = c[i + 8]
+                var l = g(i + 1); var t = g(i + 2); var rr = g(i + 3); var b = g(i + 4)
+                if (stroke > 0) { paint.style = Paint.Style.STROKE; paint.strokeWidth = stroke; l += stroke / 2; t += stroke / 2; rr -= stroke / 2; b -= stroke / 2 } else paint.style = Paint.Style.FILL
+                val rad = if (stroke > 0) maxOf(r - stroke / 2, 0f) else r
+                if (r > 0) cv.drawRoundRect(l, t, rr, b, rad, rad, paint) else cv.drawRect(l, t, rr, b, paint)
+                paint.shader = null
+                i += 9
+            }
+            11 -> {
+                val k = layer(c[i + 1]); k.raised = k.node.elevation > 0
+                if (k.raised) { cv.enableZ(); cv.drawRenderNode(k.node); cv.disableZ() } else cv.drawRenderNode(k.node)
+                i += 2
+            }
+            12 -> {
+                cv.save(); cv.translate(g(i + 2), g(i + 3)); holders[c[i + 1]]?.let { it.recordIfNeeded(); cv.drawRenderNode(it.node) }; cv.restore(); i += 4
+            }
+            26 -> {
+                hazes[c[i + 2]]?.let { z ->
+                    cv.save(); cv.translate(z.x, z.y)
+                    if (z.bounded) cv.clipRect(0f, 0f, z.w, z.h)
+                    cv.translate(z.l, z.t); cv.scale((z.r - z.l) / z.width, (z.b - z.t) / z.height); cv.drawRenderNode(z.node); cv.restore()
+                }
+                i += 2 + c[i + 1]
+            }
+            27 -> { if (Build.VERSION.SDK_INT >= 33) HazeGlass.drawRim(cv, c, i + 2); i += 2 + c[i + 1] }
+            13 -> {
+                val l = l0.texts[c[i + 1]]
+                l.paint.color = c[i + 4]; l.paint.blendMode = blend
+                cv.save(); cv.translate(g(i + 2), g(i + 3) + Bridge.tops[c[i + 1]]); l.draw(cv); cv.restore(); i += 5
+            }
+            14 -> {
+                cv.save()
+                m9[0] = g(i + 1); m9[3] = g(i + 2); m9[1] = g(i + 3); m9[4] = g(i + 4); m9[2] = g(i + 5); m9[5] = g(i + 6); m9[8] = 1f
+                if (c[i + 7] != 0) cv.clipRect(g(i + 8), g(i + 9), g(i + 10), g(i + 11))
+                matrix.setValues(m9); cv.concat(matrix); i += 12
+            }
+            15 -> { cv.restore(); i += 1 }
+            17 -> {
+                paint.color = c[i + 1]; val s = g(i + 2)
+                paint.style = if (s >= 0) Paint.Style.STROKE else Paint.Style.FILL; if (s >= 0) paint.strokeWidth = s
+                paint.strokeCap = when (c[i + 4]) { 1 -> Paint.Cap.ROUND; 2 -> Paint.Cap.SQUARE; else -> Paint.Cap.BUTT }
+                val even = c[i + 3] != 0; val x = g(i + 5); val y = g(i + 6); i = readPath(i + 7)
+                path.fillType = if (even) Path.FillType.EVEN_ODD else Path.FillType.WINDING
+                cv.translate(x, y); cv.drawPath(path, paint); cv.translate(-x, -y); paint.shader = null
+            }
+            18 -> { val diff = c[i + 1] != 0; i = readPath(i + 2); cv.save(); if (diff) cv.clipOutPath(path) else cv.clipPath(path) }
+            20 -> { paint.shader = if (c[i + 1] == 3) imageShader(l0, i) else gradient(i); i += 8 + 2 * c[i + 3] }
+            21 -> { cv.save(); cv.translate(g(i + 6), g(i + 7)); ripples.draw(cv, c[i + 1], c[i + 2], c[i + 3], c[i + 4], c[i + 5]); cv.restore(); i += 8 }
+            22 -> {
+                paint.color = c[i + 1]; val s = g(i + 2)
+                paint.style = if (s >= 0) Paint.Style.STROKE else Paint.Style.FILL; if (s >= 0) paint.strokeWidth = s
+                paint.strokeCap = when (c[i + 3]) { 1 -> Paint.Cap.ROUND; 2 -> Paint.Cap.SQUARE; else -> Paint.Cap.BUTT }
+                cv.drawArc(g(i + 5), g(i + 6), g(i + 7), g(i + 8), g(i + 9), g(i + 10), c[i + 4] != 0, paint)
+                paint.shader = null; i += 11
+            }
+            19 -> { cv.saveLayerAlpha(null, (g(i + 1) * 255).toInt()); i += 2 }
+            23 -> { picture(cv, l0, i); i += 11 + c[i + 10] }
+            24 -> { image(cv, l0.images[c[i + 1]] ?: AndroidImageBitmaps[c[i + 1]]!!, i); i += 14 + c[i + 13] }
+            28 -> i += 2          // see record
+            25 -> { blend = if (c[i + 1] < 0) null else blendModes[c[i + 1]]; paint.blendMode = blend; i += 2 }
+            else -> error("command $op at $i")
+        }
+    }
+
+    private val motionEventAdapter = MotionEventAdapter().apply {
+        if (Build.VERSION.SDK_INT >= 34) handwritingSlop = android.view.ViewConfiguration.get(context).scaledHandwritingSlop.toFloat()
+    }
+    // The focused Swift field, as Android's input method sees it.
+    private val imm by lazy { context.getSystemService(InputMethodManager::class.java) }
+    // Without the highlight Android would draw over all of it after a key press; what has the focus shows it itself (AndroidComposeView).
+    init { isFocusable = true; isFocusableInTouchMode = true; defaultFocusHighlightEnabled = false }
+    internal val textOverlays = AndroidTextFieldOverlays(this)
+    private val autofillManager = AndroidAutofillManager(this)
+    override fun onProvideAutofillVirtualStructure(structure: android.view.ViewStructure, flags: Int) {
+        accessibility.populateViewStructure(structure)
+    }
+    override fun autofill(values: SparseArray<android.view.autofill.AutofillValue>) { mine { autofillManager?.performAutofill(values) } }
+    /** As Compose's default ViewCompositionStrategy: the content ends with the window, unless a pooling container keeps the view. */
+    override fun onDetachedFromWindow() {
+        super.onDetachedFromWindow(); folds.stop(); textOverlays.hide(); if (started) mine { Bridge.backCancelled() }; updateBack(false); inputManager.unregisterInputDeviceListener(inputDevices); viewTreeObserver.removeOnTouchModeChangeListener(touchMode)
+        if (!isWithinPoolingContainer) end()
+    }
+    private fun end() {
+        if (!started) return
+        mine { savedState = Bridge.save(); started = false; Bridge.stop() }
+        Bridge.stopped(this)
+        for (k in layers.size() - 1 downTo 0) if (layers.valueAt(k).owner === this) { layers.valueAt(k).node.discardDisplayList(); layers.removeAt(k) }
+        roots = IntArray(0); holders.clear(); natives.removeAllViews(); requestLayout()     // text layouts stay: Swift keeps its texts and says when one is free
+    }
+    override fun dispatchKeyEvent(e: KeyEvent): Boolean {
+        if (e.keyCode == KeyEvent.KEYCODE_BACK && e.action == KeyEvent.ACTION_UP && goBack()) return true
+        return super.dispatchKeyEvent(e)
+    }
+    override fun onCheckIsTextEditor() = mine { Bridge.hasField() }
+    override fun onCreateInputConnection(info: EditorInfo): InputConnection? = mine {
+        if (!Bridge.hasField()) return@mine null
+        info.update(Bridge.imeText(), Bridge.imeState())
+        StatelessInputConnection(this)
+    }
+    /** The numbers are Swift's ImeCall. */
+    fun ime(what: Int, a: Int, b: Int, c: Int, d: Int): Unit = mine {
+        when (what) {
+            0 -> { if (!isFocused) requestFocus(); imm.restartInput(this) }
+            1 -> { imm.hideSoftInputFromWindow(windowToken, 0); if (!Bridge.hasField()) imm.restartInput(this) }
+            2 -> imm.updateSelection(this, a, b, c, d)
+            3 -> imm.restartInput(this)
+            4 -> post { imm.showSoftInput(this, 0) }
+            5 -> performHapticFeedback(android.view.HapticFeedbackConstants.TEXT_HANDLE_MOVE)
+            6 -> performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+            7 -> performHapticFeedback(feedbackConstantOrFallback(a))
+            8 -> imm.hideSoftInputFromWindow(windowToken, 0)
+            in 10..16 -> autofillManager.call(what, a, b, c, d)
+            // Sent after a frame, when the field's input connection is there.
+            17 -> if (Build.VERSION.SDK_INT >= 34) postOnAnimation { imm.startStylusHandwriting(this) }
+            9 -> { darkBarIcons = a != 0; applyBarIcons() }
+        }
+    }
+    private val keysDown = HashSet<Int>()
+    override fun onKeyDown(code: Int, e: KeyEvent): Boolean = mine {
+        if (!Bridge.key(code, e.metaState, e.unicodeChar and android.view.KeyCharacterMap.COMBINING_ACCENT_MASK, true)) return@mine super.onKeyDown(code, e)
+        keysDown += code; true
+    }
+    override fun onKeyUp(code: Int, e: KeyEvent): Boolean {
+        // A click happens here; what was taken on the way down is taken on the way up too.
+        val used = started && mine { Bridge.key(code, e.metaState, 0, false) }
+        return keysDown.remove(code) || used || super.onKeyUp(code, e)
+    }
+
+    override fun onInterceptTouchEvent(e: MotionEvent) = true
+    override fun onTouchEvent(e: MotionEvent): Boolean {
+        touching = e
+        if (started) mine { motionEventAdapter.send(e) }
+        touching = null
+        return true
+    }
+}
+
+/** One view model store for each activity, as Compose's ViewModelStoreOwner, kept while Android makes the activity again. */
+private object ActivityStores : android.app.Application.ActivityLifecycleCallbacks {
+    private const val KEY = "dev.swiftmultiplatform.viewModels"
+    private val numbers = java.util.WeakHashMap<android.app.Activity, Int>()
+    private var next = java.util.Random().nextInt(1 shl 29) + 1
+    private var registered = false
+    fun of(a: android.app.Activity): Int {
+        if (!registered) { registered = true; a.application.registerActivityLifecycleCallbacks(this) }
+        return numbers.getOrPut(a) { next++ }
+    }
+    override fun onActivityCreated(a: android.app.Activity, b: android.os.Bundle?) { val n = b?.getInt(KEY) ?: 0; if (n != 0) numbers[a] = n }
+    override fun onActivitySaveInstanceState(a: android.app.Activity, b: android.os.Bundle) { numbers[a]?.let { b.putInt(KEY, it) } }
+    override fun onActivityDestroyed(a: android.app.Activity) { val n = numbers.remove(a) ?: return; if (!a.isChangingConfigurations) Bridge.clearViewModels(n) }
+    override fun onActivityStarted(a: android.app.Activity) {}
+    override fun onActivityResumed(a: android.app.Activity) {}
+    override fun onActivityPaused(a: android.app.Activity) {}
+    override fun onActivityStopped(a: android.app.Activity) {}
+}
+
+private val LIGHT_BARS get() = android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
+/** Off only to measure what it does. */
+var holdFirstFrame = true

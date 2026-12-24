@@ -1,6 +1,6 @@
 # Swift calls these by name.
--keep class dev.metalcompose.Bridge { *; }
--keep class dev.metalcompose.platform.PlatformBridge { *; }
--keep class dev.metalcompose.interop.JavaCalls { *; }
--keep class dev.metalcompose.storage.** { *; }
--keep class dev.metalcompose.http.** { *; }
+-keep class dev.swiftmultiplatform.Bridge { *; }
+-keep class dev.swiftmultiplatform.platform.PlatformBridge { *; }
+-keep class dev.swiftmultiplatform.interop.JavaCalls { *; }
+-keep class dev.swiftmultiplatform.storage.** { *; }
+-keep class dev.swiftmultiplatform.http.** { *; }

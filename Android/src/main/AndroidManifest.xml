@@ -1,13 +1,13 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <application>
-        <!-- Start ComposeStorage and ComposeHttp, in apps whose Swift code links them. -->
-        <provider android:name="dev.metalcompose.storage.StorageStart" android:authorities="${applicationId}.compose-storage" android:exported="false" />
-        <provider android:name="dev.metalcompose.http.HttpStart" android:authorities="${applicationId}.compose-http" android:exported="false" />
+        <!-- Start SwiftMultiplatformStorage and SwiftMultiplatformHttp, in apps whose Swift code links them. -->
+        <provider android:name="dev.swiftmultiplatform.storage.StorageStart" android:authorities="${applicationId}.compose-storage" android:exported="false" />
+        <provider android:name="dev.swiftmultiplatform.http.HttpStart" android:authorities="${applicationId}.compose-http" android:exported="false" />
         <!-- The platform bridge: the files it hands to the camera, and scheduled notifications. -->
-        <provider android:name="dev.metalcompose.platform.plugins.ComposeFileProvider" android:authorities="${applicationId}.compose-files"
+        <provider android:name="dev.swiftmultiplatform.platform.plugins.ComposeFileProvider" android:authorities="${applicationId}.compose-files"
             android:exported="false" android:grantUriPermissions="true">
             <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/compose_files" />
         </provider>
-        <receiver android:name="dev.metalcompose.platform.plugins.NotificationAlarm" android:exported="false" />
+        <receiver android:name="dev.swiftmultiplatform.platform.plugins.NotificationAlarm" android:exported="false" />
     </application>
 </manifest>

@@ -1,0 +1,60 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Copyright (C) 2021 The Android Open Source Project
+
+  Licensed under the Apache License, Version 2.0 (the "License");
+  you may not use this file except in compliance with the License.
+  You may obtain a copy of the License at
+
+       http://www.apache.org/licenses/LICENSE-2.0
+
+  Unless required by applicable law or agreed to in writing, software
+  distributed under the License is distributed on an "AS IS" BASIS,
+  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+  See the License for the specific language governing permissions and
+  limitations under the License.
+-->
+<!-- Modified for SwiftMultiplatform: the labels it uses, taken from Compose's ui and material3 resources. -->
+<resources>
+    <string name="close_drawer">"Чабыттоо менюсун жабуу"</string>
+    <string name="close_sheet">"Баракты жабуу"</string>
+    <string name="in_progress">"Аткарылууда"</string>
+    <string name="indeterminate">"Жарым-жартылай текшерилди"</string>
+    <string name="m3c_bottom_sheet_collapse_description">"Ылдыйкы экранды жыйыштыруу"</string>
+    <string name="m3c_bottom_sheet_dismiss_description">"Ылдыйкы экранды жабуу"</string>
+    <string name="m3c_bottom_sheet_drag_handle_description">"Сүйрөө маркери"</string>
+    <string name="m3c_bottom_sheet_expand_description">"Ылдыйкы экранды жайып көрсөтүү"</string>
+    <string name="m3c_bottom_sheet_pane_title">"Ылдыйкы экран"</string>
+    <string name="m3c_button_group_more_options">"Дагы параметрлер"</string>
+    <string name="m3c_date_picker_switch_to_calendar_mode">"Жылнаамага киргизүү режимине которулуу"</string>
+    <string name="m3c_date_picker_switch_to_input_mode">"Текст киргизүү режимине которулуу"</string>
+    <string name="m3c_date_picker_switch_to_next_month">"Кийинки айга өзгөртүү"</string>
+    <string name="m3c_date_picker_switch_to_previous_month">"Мурунку айга өзгөртүү"</string>
+    <string name="m3c_date_picker_year_picker_pane_title">"Көрсөтүлгөн жыл тандагыч"</string>
+    <string name="m3c_dialog">"Диалог"</string>
+    <string name="m3c_dropdown_menu_collapsed">"Жыйыштырылды"</string>
+    <string name="m3c_dropdown_menu_expanded">"Жайылып көрсөтүлдү"</string>
+    <string name="m3c_dropdown_menu_toggle">"Түрүлмө менюну өчүрүү/күйгүзүү"</string>
+    <string name="m3c_floating_toolbar_more_options">"Дагы параметрлер"</string>
+    <string name="m3c_search_bar_search">"Издөө"</string>
+    <string name="m3c_snackbar_dismiss">"Жабуу"</string>
+    <string name="m3c_snackbar_pane_title">"Эскертүү"</string>
+    <string name="m3c_suggestions_available">"Сунуштар төмөндө келтирилди"</string>
+    <string name="m3c_time_picker_hour_selection">"Саат тандоо"</string>
+    <string name="m3c_time_picker_minute_selection">"Мүнөттөрдү тандаңыз"</string>
+    <string name="m3c_time_picker_period_toggle_description">"Түшкө чейинки же түштөн кийинки убакытты тандоо"</string>
+    <string name="m3c_tooltip_pane_description">"Калкып чыгуучу кеңеш"</string>
+    <string name="m3c_wide_navigation_rail_pane_title">"Капталдагы өтүү тилкеси"</string>
+    <string name="navigation_menu">"Чабыттоо менюсу"</string>
+    <string name="not_selected">"Тандалган жок"</string>
+    <string name="selected">"Тандалды"</string>
+    <string name="state_empty">"Бош"</string>
+    <string name="state_off">"Өчүк"</string>
+    <string name="state_on">"Күйүк"</string>
+    <string name="switch_role">"Которгуч"</string>
+    <string name="tab">"Өтмөк"</string>
+    <string name="template_percent">"%1$d пайыз."</string>
+    <string name="m3c_floating_toolbar_collapse">"Куралдар тилкесин жыйыштыруу"</string>
+    <string name="m3c_floating_toolbar_expand">"Куралдар тилкесин жайып көрсөтүү"</string>
+    <string name="m3c_wide_navigation_rail_close_rail">"Капталдагы тилкени жабуу"</string>
+</resources>

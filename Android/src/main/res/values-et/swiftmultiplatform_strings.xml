@@ -1,0 +1,60 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Copyright (C) 2021 The Android Open Source Project
+
+  Licensed under the Apache License, Version 2.0 (the "License");
+  you may not use this file except in compliance with the License.
+  You may obtain a copy of the License at
+
+       http://www.apache.org/licenses/LICENSE-2.0
+
+  Unless required by applicable law or agreed to in writing, software
+  distributed under the License is distributed on an "AS IS" BASIS,
+  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+  See the License for the specific language governing permissions and
+  limitations under the License.
+-->
+<!-- Modified for SwiftMultiplatform: the labels it uses, taken from Compose's ui and material3 resources. -->
+<resources>
+    <string name="close_drawer">"Sule navigeerimismenüü"</string>
+    <string name="close_sheet">"Sule leht"</string>
+    <string name="in_progress">"Pooleli"</string>
+    <string name="indeterminate">"Osaliselt märgitud"</string>
+    <string name="m3c_bottom_sheet_collapse_description">"Alumise lehe ahendamine"</string>
+    <string name="m3c_bottom_sheet_dismiss_description">"Alumisest lehest loobumine"</string>
+    <string name="m3c_bottom_sheet_drag_handle_description">"Lohistamispide"</string>
+    <string name="m3c_bottom_sheet_expand_description">"Alumise lehe laiendamine"</string>
+    <string name="m3c_bottom_sheet_pane_title">"Alumine leht"</string>
+    <string name="m3c_button_group_more_options">"Rohkem valikuid"</string>
+    <string name="m3c_date_picker_switch_to_calendar_mode">"Lülitu kalendrisisestusrežiimile"</string>
+    <string name="m3c_date_picker_switch_to_input_mode">"Lülitu tekstisisestusrežiimile"</string>
+    <string name="m3c_date_picker_switch_to_next_month">"Vaheta järgmisele kuule"</string>
+    <string name="m3c_date_picker_switch_to_previous_month">"Vaheta eelmisele kuule"</string>
+    <string name="m3c_date_picker_year_picker_pane_title">"Aasta valija on nähtav"</string>
+    <string name="m3c_dialog">"Dialoog"</string>
+    <string name="m3c_dropdown_menu_collapsed">"Ahendatud"</string>
+    <string name="m3c_dropdown_menu_expanded">"Laiendatud"</string>
+    <string name="m3c_dropdown_menu_toggle">"Rippmenüü lülitamine"</string>
+    <string name="m3c_floating_toolbar_more_options">"Rohkem valikuid"</string>
+    <string name="m3c_search_bar_search">"Otsing"</string>
+    <string name="m3c_snackbar_dismiss">"Loobu"</string>
+    <string name="m3c_snackbar_pane_title">"Hoiatus"</string>
+    <string name="m3c_suggestions_available">"Soovitused on allpool"</string>
+    <string name="m3c_time_picker_hour_selection">"Tunni valimine"</string>
+    <string name="m3c_time_picker_minute_selection">"Minutite valimine"</string>
+    <string name="m3c_time_picker_period_toggle_description">"Valige AM või PM"</string>
+    <string name="m3c_tooltip_pane_description">"Kohtspikker"</string>
+    <string name="m3c_wide_navigation_rail_pane_title">"Navigeerimisrada"</string>
+    <string name="navigation_menu">"Navigeerimismenüü"</string>
+    <string name="not_selected">"Pole valitud"</string>
+    <string name="selected">"Valitud"</string>
+    <string name="state_empty">"Tühi"</string>
+    <string name="state_off">"Väljas"</string>
+    <string name="state_on">"Sees"</string>
+    <string name="switch_role">"Lüliti"</string>
+    <string name="tab">"Vaheleht"</string>
+    <string name="template_percent">"%1$d protsenti."</string>
+    <string name="m3c_floating_toolbar_collapse">"Tööriistariba ahendamine"</string>
+    <string name="m3c_floating_toolbar_expand">"Tööriistariba laiendamine"</string>
+    <string name="m3c_wide_navigation_rail_close_rail">"Modaalraja sulgemine"</string>
+</resources>

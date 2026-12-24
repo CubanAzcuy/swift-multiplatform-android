@@ -1,0 +1,60 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Copyright (C) 2021 The Android Open Source Project
+
+  Licensed under the Apache License, Version 2.0 (the "License");
+  you may not use this file except in compliance with the License.
+  You may obtain a copy of the License at
+
+       http://www.apache.org/licenses/LICENSE-2.0
+
+  Unless required by applicable law or agreed to in writing, software
+  distributed under the License is distributed on an "AS IS" BASIS,
+  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+  See the License for the specific language governing permissions and
+  limitations under the License.
+-->
+<!-- Modified for SwiftMultiplatform: the labels it uses, taken from Compose's ui and material3 resources. -->
+<resources>
+    <string name="close_drawer">"සංචාලන මෙනුව වසන්න"</string>
+    <string name="close_sheet">"පත්‍රය වසන්න"</string>
+    <string name="in_progress">"ප්‍රගතියේ පවතී"</string>
+    <string name="indeterminate">"අඩ වශයෙන් ලකුණු කළ"</string>
+    <string name="m3c_bottom_sheet_collapse_description">"පහළම පත්‍රය හකුළන්න"</string>
+    <string name="m3c_bottom_sheet_dismiss_description">"පහළම පත්‍රය අස් කරන්න"</string>
+    <string name="m3c_bottom_sheet_drag_handle_description">"ඇදීම් හැඬලය"</string>
+    <string name="m3c_bottom_sheet_expand_description">"පහළම පත්‍රය දිග හරින්න"</string>
+    <string name="m3c_bottom_sheet_pane_title">"පහළම පත්‍රය"</string>
+    <string name="m3c_button_group_more_options">"තවත් විකල්ප"</string>
+    <string name="m3c_date_picker_switch_to_calendar_mode">"දිනදර්ශන ආදාන ප්‍රකාරයට මාරු වන්න"</string>
+    <string name="m3c_date_picker_switch_to_input_mode">"පාඨ ආදාන ප්‍රකාරයට මාරු වන්න"</string>
+    <string name="m3c_date_picker_switch_to_next_month">"ඊළඟ මාසයට වෙනස් කරන්න"</string>
+    <string name="m3c_date_picker_switch_to_previous_month">"පෙර මාසයට වෙනස් කරන්න"</string>
+    <string name="m3c_date_picker_year_picker_pane_title">"වසර තෝරකය දෘශ්‍යමානයි"</string>
+    <string name="m3c_dialog">"සංවාදය"</string>
+    <string name="m3c_dropdown_menu_collapsed">"හකුළන ලදි"</string>
+    <string name="m3c_dropdown_menu_expanded">"දිග හරින ලදි"</string>
+    <string name="m3c_dropdown_menu_toggle">"පතන මෙනුව ටොගල් කරන්න"</string>
+    <string name="m3c_floating_toolbar_more_options">"තවත් විකල්ප"</string>
+    <string name="m3c_search_bar_search">"සෙවීම"</string>
+    <string name="m3c_snackbar_dismiss">"අස් කරන්න"</string>
+    <string name="m3c_snackbar_pane_title">"ඇඟවීම"</string>
+    <string name="m3c_suggestions_available">"පහත යෝජනා"</string>
+    <string name="m3c_time_picker_hour_selection">"පැය තෝරන්න"</string>
+    <string name="m3c_time_picker_minute_selection">"මිනිත්තු ගණන තෝරන්න"</string>
+    <string name="m3c_time_picker_period_toggle_description">"පෙ.ව. හෝ ප.ව. තෝරන්න"</string>
+    <string name="m3c_tooltip_pane_description">"මෙවලම් ඉඟිය"</string>
+    <string name="m3c_wide_navigation_rail_pane_title">"සංචාලන පීල්ල"</string>
+    <string name="navigation_menu">"සංචාලන මෙනුව"</string>
+    <string name="not_selected">"තෝරා නැත"</string>
+    <string name="selected">"තෝරන ලදි"</string>
+    <string name="state_empty">"හිස්"</string>
+    <string name="state_off">"ක්‍රියාවිරහිතයි"</string>
+    <string name="state_on">"ක්‍රියාත්මකයි"</string>
+    <string name="switch_role">"මාරු කරන්න"</string>
+    <string name="tab">"ටැබය"</string>
+    <string name="template_percent">"සියයට %1$d."</string>
+    <string name="m3c_floating_toolbar_collapse">"මෙවලම් තීරුව හකුළන්න"</string>
+    <string name="m3c_floating_toolbar_expand">"මෙවලම් තීරුව පුළුල් කරන්න"</string>
+    <string name="m3c_wide_navigation_rail_close_rail">"පීල්ල වසන්න"</string>
+</resources>

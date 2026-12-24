@@ -1,0 +1,60 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Copyright (C) 2021 The Android Open Source Project
+
+  Licensed under the Apache License, Version 2.0 (the "License");
+  you may not use this file except in compliance with the License.
+  You may obtain a copy of the License at
+
+       http://www.apache.org/licenses/LICENSE-2.0
+
+  Unless required by applicable law or agreed to in writing, software
+  distributed under the License is distributed on an "AS IS" BASIS,
+  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+  See the License for the specific language governing permissions and
+  limitations under the License.
+-->
+<!-- Modified for SwiftMultiplatform: the labels it uses, taken from Compose's ui and material3 resources. -->
+<resources>
+    <string name="close_drawer">"បិទម៉ឺនុយរុករក"</string>
+    <string name="close_sheet">"បិទសន្លឹក"</string>
+    <string name="in_progress">"កំពុងដំណើរការ"</string>
+    <string name="indeterminate">"បានធីកខ្លះ"</string>
+    <string name="m3c_bottom_sheet_collapse_description">"បង្រួម​សន្លឹកខាងក្រោម"</string>
+    <string name="m3c_bottom_sheet_dismiss_description">"ច្រានចោល​សន្លឹកខាងក្រោម"</string>
+    <string name="m3c_bottom_sheet_drag_handle_description">"ដង​អូស"</string>
+    <string name="m3c_bottom_sheet_expand_description">"ពង្រីក​សន្លឹកខាងក្រោម"</string>
+    <string name="m3c_bottom_sheet_pane_title">"សន្លឹក​ខាងក្រោម"</string>
+    <string name="m3c_button_group_more_options">"ជម្រើស​ច្រើនទៀត"</string>
+    <string name="m3c_date_picker_switch_to_calendar_mode">"ប្ដូរទៅ​មុខងារបញ្ចូល​ប្រតិទិន"</string>
+    <string name="m3c_date_picker_switch_to_input_mode">"ប្ដូរទៅ​មុខងារបញ្ចូល​អក្សរ"</string>
+    <string name="m3c_date_picker_switch_to_next_month">"ប្ដូរ​ទៅ​ខែបន្ទាប់"</string>
+    <string name="m3c_date_picker_switch_to_previous_month">"ប្ដូរ​ទៅ​ខែមុន"</string>
+    <string name="m3c_date_picker_year_picker_pane_title">"អាចមើលឃើញផ្ទាំងជ្រើសរើសឆ្នាំ"</string>
+    <string name="m3c_dialog">"ប្រអប់"</string>
+    <string name="m3c_dropdown_menu_collapsed">"បាន​បង្រួម"</string>
+    <string name="m3c_dropdown_menu_expanded">"បាន​ពង្រីក"</string>
+    <string name="m3c_dropdown_menu_toggle">"បិទ/បើកម៉ឺនុយ​ធ្លាក់​ចុះ"</string>
+    <string name="m3c_floating_toolbar_more_options">"ជម្រើស​ច្រើនទៀត"</string>
+    <string name="m3c_search_bar_search">"ស្វែងរក"</string>
+    <string name="m3c_snackbar_dismiss">"ច្រានចោល"</string>
+    <string name="m3c_snackbar_pane_title">"ជូន​ដំណឹង"</string>
+    <string name="m3c_suggestions_available">"ការណែនាំខាងក្រោម"</string>
+    <string name="m3c_time_picker_hour_selection">"ជ្រើសរើសម៉ោង"</string>
+    <string name="m3c_time_picker_minute_selection">"ជ្រើស​រើសនាទី"</string>
+    <string name="m3c_time_picker_period_toggle_description">"ជ្រើសរើស AM ឬ PM"</string>
+    <string name="m3c_tooltip_pane_description">"កំណត់​ពន្យល់"</string>
+    <string name="m3c_wide_navigation_rail_pane_title">"ខ្សែរុករក"</string>
+    <string name="navigation_menu">"ម៉ឺនុយរុករក"</string>
+    <string name="not_selected">"មិនបាន​ជ្រើសរើស"</string>
+    <string name="selected">"បានជ្រើសរើស"</string>
+    <string name="state_empty">"ទទេ"</string>
+    <string name="state_off">"បិទ"</string>
+    <string name="state_on">"បើក"</string>
+    <string name="switch_role">"ប៊ូតុង​បិទបើក"</string>
+    <string name="tab">"Tab"</string>
+    <string name="template_percent">"%1$d ភាគរយ។"</string>
+    <string name="m3c_floating_toolbar_collapse">"បង្រួមរបារឧបករណ៍"</string>
+    <string name="m3c_floating_toolbar_expand">"ពង្រីករបារឧបករណ៍"</string>
+    <string name="m3c_wide_navigation_rail_close_rail">"បិទខ្សែ"</string>
+</resources>

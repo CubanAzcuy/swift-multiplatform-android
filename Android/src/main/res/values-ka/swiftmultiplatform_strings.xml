@@ -1,0 +1,60 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Copyright (C) 2021 The Android Open Source Project
+
+  Licensed under the Apache License, Version 2.0 (the "License");
+  you may not use this file except in compliance with the License.
+  You may obtain a copy of the License at
+
+       http://www.apache.org/licenses/LICENSE-2.0
+
+  Unless required by applicable law or agreed to in writing, software
+  distributed under the License is distributed on an "AS IS" BASIS,
+  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+  See the License for the specific language governing permissions and
+  limitations under the License.
+-->
+<!-- Modified for SwiftMultiplatform: the labels it uses, taken from Compose's ui and material3 resources. -->
+<resources>
+    <string name="close_drawer">"ნავიგაციის მენიუს დახურვა"</string>
+    <string name="close_sheet">"ფურცლის დახურვა"</string>
+    <string name="in_progress">"მუშავდება"</string>
+    <string name="indeterminate">"ნაწილობრივ შემოწმებულია"</string>
+    <string name="m3c_bottom_sheet_collapse_description">"ქვედა ფურცლის ჩაკეცვა"</string>
+    <string name="m3c_bottom_sheet_dismiss_description">"ქვედა ფურცლის უარყოფა"</string>
+    <string name="m3c_bottom_sheet_drag_handle_description">"სახელური ჩავლებისთვის"</string>
+    <string name="m3c_bottom_sheet_expand_description">"ქვედა ფურცლის გაშლა"</string>
+    <string name="m3c_bottom_sheet_pane_title">"ქვედა ფურცელი"</string>
+    <string name="m3c_button_group_more_options">"სხვა ვარიანტები"</string>
+    <string name="m3c_date_picker_switch_to_calendar_mode">"კალენდარში შეყვანის რეჟიმზე გადართვა"</string>
+    <string name="m3c_date_picker_switch_to_input_mode">"ტექსტის შეყვანის რეჟიმზე გადართვა"</string>
+    <string name="m3c_date_picker_switch_to_next_month">"შემდეგ თვეზე გადასვლა"</string>
+    <string name="m3c_date_picker_switch_to_previous_month">"წინა თვეზე გადასვლა"</string>
+    <string name="m3c_date_picker_year_picker_pane_title">"არჩეული წელი ხილულია"</string>
+    <string name="m3c_dialog">"დიალოგი"</string>
+    <string name="m3c_dropdown_menu_collapsed">"ჩაკეცილი"</string>
+    <string name="m3c_dropdown_menu_expanded">"გაფართოებული"</string>
+    <string name="m3c_dropdown_menu_toggle">"გადართეთ ჩამოსაშლელი მენიუ"</string>
+    <string name="m3c_floating_toolbar_more_options">"სხვა ვარიანტები"</string>
+    <string name="m3c_search_bar_search">"ძიება"</string>
+    <string name="m3c_snackbar_dismiss">"დახურვა"</string>
+    <string name="m3c_snackbar_pane_title">"გაფრთხილება"</string>
+    <string name="m3c_suggestions_available">"შემოთავაზებები იხილეთ ქვემოთ"</string>
+    <string name="m3c_time_picker_hour_selection">"აირჩიეთ საათი"</string>
+    <string name="m3c_time_picker_minute_selection">"აირჩიეთ წუთები"</string>
+    <string name="m3c_time_picker_period_toggle_description">"აირჩიეთ AM ან PM"</string>
+    <string name="m3c_tooltip_pane_description">"მინიშნება"</string>
+    <string name="m3c_wide_navigation_rail_pane_title">"ნავიგაციის არხი"</string>
+    <string name="navigation_menu">"ნავიგაციის მენიუ"</string>
+    <string name="not_selected">"არ არის არჩეული"</string>
+    <string name="selected">"არჩეული"</string>
+    <string name="state_empty">"ცარიელი"</string>
+    <string name="state_off">"გამორთული"</string>
+    <string name="state_on">"ჩართული"</string>
+    <string name="switch_role">"გადართვა"</string>
+    <string name="tab">"ჩანართი"</string>
+    <string name="template_percent">"%1$d პროცენტი."</string>
+    <string name="m3c_floating_toolbar_collapse">"ხელსაწყოთა ზოლის ჩაკეცვა"</string>
+    <string name="m3c_floating_toolbar_expand">"ხელსაწყოთა ზოლის გაფართოება"</string>
+    <string name="m3c_wide_navigation_rail_close_rail">"არხის დახურვა"</string>
+</resources>
