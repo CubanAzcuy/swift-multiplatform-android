@@ -566,6 +566,19 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
         return s
     }
 
+    /** LayerSnapshot.android.kt, LayerSnapshotV28: a picture of a layer that the graphics processor draws. */
+    internal fun picture(id: Int, w: Int, h: Int): Bitmap? {
+        val l = layers[id] ?: return null
+        return Bitmap.createBitmap(object : android.graphics.Picture() {
+            override fun beginRecording(width: Int, height: Int) = Canvas()
+            override fun endRecording() {}
+            override fun getWidth() = w
+            override fun getHeight() = h
+            override fun requiresHardwareAcceleration() = true
+            override fun draw(canvas: Canvas) { if (l.node.elevation > 0) canvas.enableZ(); canvas.drawRenderNode(l.node); if (l.node.elevation > 0) canvas.disableZ() }
+        })
+    }
+
     /** Draws a list of drawing commands (no layers or views in it) into [b]. */
     internal fun drawInto(b: Bitmap, commands: IntArray) {
         val outer = c; val l = Layer(-1, this); l.commands = commands; collect(l)

@@ -246,6 +246,8 @@ object Bridge {
     @JvmStatic fun createImage(w: Int, h: Int, config: Int, hasAlpha: Boolean, pixels: IntArray?) = AndroidImageBitmaps.create(w, h, config, hasAlpha, pixels)
     @JvmStatic fun imageFromBytes(rgba: ByteBuffer, w: Int, h: Int, f16: Boolean, hasAlpha: Boolean, p3: Boolean) = AndroidImageBitmaps.fromBytes(rgba, w, h, f16, hasAlpha, p3)
     @JvmStatic fun readImage(id: Int, x: Int, y: Int, w: Int, h: Int) = AndroidImageBitmaps.readPixels(id, x, y, w, h)
+    /** GraphicsLayer.toImageBitmap */
+    @JvmStatic fun layerImage(id: Int, w: Int, h: Int): Int = host?.picture(id, w, h)?.let { AndroidImageBitmaps.keep(it) } ?: 0
     @JvmStatic fun freeImage(id: Int) = AndroidImageBitmaps.free(id)
     /** Swift's Canvas(image): commands of the frame list, drawn into the bitmap. */
     @JvmStatic fun drawImage(id: Int, commands: IntArray) { host?.drawInto(AndroidImageBitmaps[id] ?: return, commands) }
