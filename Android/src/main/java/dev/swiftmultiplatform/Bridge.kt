@@ -139,6 +139,8 @@ object Bridge {
     /** The focused field's text itself, for autofill. */
     fun autofillText() = imeField(2)
     fun imeState(): ImeState { imeField(1); return ImeState(words) }
+    /** The app's own items for the menu over selected text. */
+    fun textMenuItems(): List<String> = imeField(3)?.takeIf { it.isNotEmpty() }?.split('\n') ?: emptyList()
     fun hasField() = fieldId() != 0
     /** Which field has the focus; 0 for none. */
     @JvmStatic external fun fieldId(): Int

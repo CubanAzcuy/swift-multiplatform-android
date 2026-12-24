@@ -45,13 +45,14 @@ class AndroidTextContextMenuToolbarProvider(private val view: ComposeView) {
     private var mode: ActionMode? = null
     private var rect = RectF()
     private var items = 0
+    private var extra = emptyList<String>()
     /** Asked for, also when Android or a choice from the menu closed it since. */
     private var wanted = false
     private var text = ""; private var min = 0; private var max = 0
 
     fun show(at: RectF, which: Int) {
         val moved = at != rect
-        rect = at; items = which
+        rect = at; items = which; extra = view.mine { Bridge.textMenuItems() }
         val s = view.mine { Bridge.imeText() }; val st = view.mine { Bridge.imeState() }
         val changed = s != text || st.selMin != min || st.selMax != max
         text = s; min = st.selMin; max = st.selMax
@@ -70,7 +71,7 @@ class AndroidTextContextMenuToolbarProvider(private val view: ComposeView) {
     private var filled: List<Any?>? = null
     private fun fill(menu: Menu): Boolean {
         val known = classified?.takeIf { it.text == text && it.min == min && it.max == max }
-        val now = listOf(items, text, min, max, known, canPaste())
+        val now = listOf(items, text, min, max, known, canPaste(), extra)
         if (menu.size() > 0 && now == filled) return false
         filled = now
         menu.clear()
@@ -94,6 +95,9 @@ class AndroidTextContextMenuToolbarProvider(private val view: ComposeView) {
                     view.context.startActivity(i); mode?.finish(); true
                 }
             }
+        }
+        extra.forEachIndexed { i, label ->
+            menu.add(4, Menu.NONE, order++, label).apply { setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS); setOnMenuItemClickListener { view.mine { Bridge.menu(100 + i) }; true } }
         }
         return true
     }
