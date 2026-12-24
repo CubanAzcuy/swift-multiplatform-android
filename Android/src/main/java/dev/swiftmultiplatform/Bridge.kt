@@ -378,7 +378,7 @@ object Bridge {
             it.setSpan(span, 0, plain.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         }
         val align = look shr 8 and 7
-        if (align > 1) return keep(aligned(s, p, minWidth, width, maxLines, ellipsis, align), s, p, width, true, span)
+        if (align > 1) return keep(aligned(s, p, minWidth, width, maxLines, ellipsis, align), s, p, width, true, span, maxLines)
         // As Compose's TextLayout: text that is one simple line gets a BoringLayout, whose line is a whole number of pixels wide.
         val boring = if (android.os.Build.VERSION.SDK_INT >= 33) BoringLayout.isBoring(s, p, TextDirectionHeuristics.FIRSTSTRONG_LTR, true, null) else BoringLayout.isBoring(s, p)
         val w = if (width >= 0) width else boring?.width ?: (ceil(Layout.getDesiredWidth(s, p)).toInt() + 1)
@@ -387,16 +387,19 @@ object Bridge {
             if (android.os.Build.VERSION.SDK_INT >= 33) BoringLayout(s, p, w, Layout.Alignment.ALIGN_NORMAL, 1f, 0f, boring, false, cut, w, true)
             else BoringLayout(s, p, w, Layout.Alignment.ALIGN_NORMAL, 1f, 0f, boring, false, cut, w)
         } else staticLayout(s, p, w, maxLines, ellipsis)
-        return keep(l, s, p, width, false, span)
+        return keep(l, s, p, width, false, span, maxLines)
     }
     /** How far down a text starts, where that isn't 0. */
     val tops = android.util.SparseIntArray()
+    /** The height that shows of a text with more lines than it may have (AndroidParagraph.paint clips those). */
+    val cuts = android.util.SparseIntArray()
     /** Tells Swift about the lines and keeps the layout for drawing. */
-    private fun keep(l: Layout, s: CharSequence, p: TextPaint, width: Int, whole: Boolean, span: LineHeightStyleSpan?): Int {
-        val n = l.lineCount; val top = span?.topPadding ?: 0
+    private fun keep(l: Layout, s: CharSequence, p: TextPaint, width: Int, whole: Boolean, span: LineHeightStyleSpan?, maxLines: Int): Int {
+        val n = minOf(l.lineCount, maxLines); val top = span?.topPadding ?: 0
         if (top != 0) tops.put(nextText, top)
+        if (n < l.lineCount) cuts.put(nextText, l.getLineBottom(n - 1))
         var max = 0f
-        words.put(0, n); words.put(2, if (n > 0 && l.getEllipsisCount(n - 1) > 0) 1 else 0)
+        words.put(0, n); words.put(2, if (n < l.lineCount || n > 0 && l.getEllipsisCount(n - 1) > 0) 1 else 0)
         for (i in 0 until n) {
             val o = 3 + i * 7; val lw = l.getLineWidth(i); max = maxOf(max, lw)
             words.put(o, l.getLineLeft(i).toRawBits()); words.put(o + 1, lw.toRawBits()); words.put(o + 2, (l.getLineTop(i) + if (i == 0) 0 else top).toFloat().toRawBits())
@@ -405,7 +408,7 @@ object Bridge {
         }
         // As wide as Compose makes it: text that had to wrap, or was cut, takes the width it was given.
         if (whole) max = l.width.toFloat() else if (width >= 0 && n > 0) {
-            val wrapped = (0 until n - 1).any { val e = l.getLineEnd(it); e > 0 && s[e - 1] != '\n' }
+            val wrapped = (0 until l.lineCount - 1).any { val e = l.getLineEnd(it); e > 0 && s[e - 1] != '\n' }
             if (wrapped) max = l.width.toFloat() else if (l.getEllipsisCount(n - 1) > 0) max = minOf(l.width.toFloat(), ceil(Layout.getDesiredWidth(s, p)))
         }
         if (!whole && spaced(s, p) > 0 && max > 0f) { max = ceil(max) + 1; if (width >= 0) max = minOf(max, width.toFloat()) }

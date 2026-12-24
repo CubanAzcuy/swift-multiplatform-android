@@ -494,7 +494,7 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
             }
             9 -> { val n = w.get(i + 2); val from = i + 3; if (Build.VERSION.SDK_INT >= 31) layer(w.get(i + 1)).node.setRenderEffect(Haze.layerEffect(IntArray(n) { w.get(from + it) })); i += 3 + n }
             4 -> { layers[w.get(i + 1)]?.let { l -> l.hazes?.let { h -> l.hazes = null; l.owner.drop(l, h) }; l.node.discardDisplayList() }; layers.remove(w.get(i + 1)); i += 2 }
-            5 -> { Bridge.layouts.remove(w.get(i + 1)); Bridge.tops.delete(w.get(i + 1)); i += 2 }
+            5 -> { Bridge.layouts.remove(w.get(i + 1)); Bridge.tops.delete(w.get(i + 1)); Bridge.cuts.delete(w.get(i + 1)); i += 2 }
             7 -> { Bridge.pictures.remove(w.get(i + 1)); i += 2 }
             10 -> { dev.swiftmultiplatform.foundation.OverscrollEffects.remove(w.get(i + 1)); i += 2 }
             8 -> { val n = w.get(i + 1); c = IntArray(n + 1) { w.get(i + 1 + it) }; readPath(0); free = Path(path); i += 2 + n }
@@ -654,7 +654,7 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
             13 -> {
                 val l = l0.texts[c[i + 1]]
                 l.paint.color = c[i + 4]; l.paint.blendMode = blend
-                cv.save(); cv.translate(g(i + 2), g(i + 3) + Bridge.tops[c[i + 1]]); l.draw(cv); cv.restore(); i += 5
+                cv.save(); cv.translate(g(i + 2), g(i + 3) + Bridge.tops[c[i + 1]]); Bridge.cuts[c[i + 1]].let { if (it > 0) cv.clipRect(0, -Bridge.tops[c[i + 1]], l.width, it) }; l.draw(cv); cv.restore(); i += 5
             }
             14 -> {
                 cv.save()
