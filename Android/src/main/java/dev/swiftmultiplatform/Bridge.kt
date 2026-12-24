@@ -155,6 +155,15 @@ object Bridge {
         if (set != null) { m.setPrimaryClip(android.content.ClipData.newPlainText("plain text", set)); return null }
         return m.primaryClip?.getItemAt(0)?.coerceToText(host!!.context)?.toString()
     }
+    /** The whole clip, see ClipDatas. */
+    @JvmStatic fun clip(set: String?): String? =
+        host?.context?.getSystemService(android.content.ClipboardManager::class.java)?.let { dev.swiftmultiplatform.ui.platform.ClipDatas.clipboard(it, set) }
+    /** Swift starts a drag, with the picture [shadow] under the finger. */
+    @JvmStatic fun startDrag(shadow: Int, clip: String, flags: Int): Boolean = host?.startDrag(AndroidImageBitmaps[shadow] ?: return false, clip, flags) ?: false
+    /** For the files of another app in the drop that is being handled. */
+    @JvmStatic fun requestDragPermission() { host?.requestDragPermission() }
+    /** A DragEvent of the view: its action, where, and the clip, which has items only when they are dropped. */
+    @JvmStatic external fun drag(action: Int, x: Float, y: Float, clip: String?, local: Boolean): Boolean
     @JvmStatic external fun suggested(start: Int, end: Int)
     private val classifying by lazy { java.util.concurrent.Executors.newSingleThreadExecutor() }
     /** As Compose's PlatformSelectionBehaviorsImpl: TextClassifier may not run on the main thread. */
