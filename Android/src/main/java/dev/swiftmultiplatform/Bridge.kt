@@ -241,6 +241,7 @@ object Bridge {
     @JvmStatic fun string(name: String): String? {
         // "android:copy" is one of the system's own.
         val system = name.startsWith("android:")
+        if (name.startsWith("res:")) return dev.swiftmultiplatform.ui.res.answerResource(context(), name.substring(4))
         if (name.startsWith("calendar:")) return dev.swiftmultiplatform.material3.internal.CalendarModelImpl.answer(context(), name.substring(9))
         val c = context(); val id = c.resources.getIdentifier(if (system) name.substring(8) else name, "string", if (system) "android" else c.packageName)
         return if (id == 0) null else c.resources.getString(id)

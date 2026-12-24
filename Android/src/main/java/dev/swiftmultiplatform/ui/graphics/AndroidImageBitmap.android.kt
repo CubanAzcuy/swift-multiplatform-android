@@ -110,7 +110,7 @@ internal object AndroidImageBitmaps {
         val id = res.getIdentifier(name, "drawable", c.packageName).takeIf { it != 0 } ?: res.getIdentifier(name, "mipmap", c.packageName)
         require(id != 0) { "no drawable has this name" }
         val value = android.util.TypedValue(); res.getValue(id, value, true)
-        if (value.string?.endsWith(".xml") == true) return vectorLines(res, c.theme, id)
+        if (value.string?.endsWith(".xml") == true) return dev.swiftmultiplatform.animation.graphics.vector.compat.animatedVectorLines(res, c.theme, id) ?: vectorLines(res, c.theme, id)
         val b = (res.getDrawable(id, null) as BitmapDrawable).bitmap
         "image\t${keep(b)}\t${b.width}\t${b.height}\t${look(b)}"
     }.onFailure { android.util.Log.e("Compose", "painterResource: $name", it) }.getOrDefault("")

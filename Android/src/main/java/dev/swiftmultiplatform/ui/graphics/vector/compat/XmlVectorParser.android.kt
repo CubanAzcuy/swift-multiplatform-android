@@ -14,7 +14,6 @@
  * limitations under the License.
  */
 // Modified for SwiftMultiplatform: what the parser finds goes to Swift as lines, and Swift's ImageVector.Builder takes it from there.
-// Not here yet: tint modes other than src_in.
 
 package dev.swiftmultiplatform.ui.graphics.vector.compat
 
@@ -96,7 +95,8 @@ internal fun vectorLines(res: Resources, theme: Resources.Theme, id: Int): Strin
         if (h <= 0) throw XmlPullParserException(a.positionDescription + "<VectorGraphic> tag requires viewportHeight > 0")
         val d = res.displayMetrics.density
         line("vector", a.getDimension(AndroidVectorResources.STYLEABLE_VECTOR_DRAWABLE_WIDTH, 0f) / d, a.getDimension(AndroidVectorResources.STYLEABLE_VECTOR_DRAWABLE_HEIGHT, 0f) / d, w, h,
-            color(a, AndroidVectorResources.STYLEABLE_VECTOR_DRAWABLE_TINT) as? Int, a.getBoolean(AndroidVectorResources.STYLEABLE_VECTOR_DRAWABLE_AUTO_MIRRORED, false))
+            color(a, AndroidVectorResources.STYLEABLE_VECTOR_DRAWABLE_TINT) as? Int, a.getBoolean(AndroidVectorResources.STYLEABLE_VECTOR_DRAWABLE_AUTO_MIRRORED, false),
+            a.getInt(AndroidVectorResources.STYLEABLE_VECTOR_DRAWABLE_TINT_MODE, -1))
     }
     // <clip-path> is parsed out as an additional VectorGroup.
     // This allows us to replicate the behavior of VectorDrawable where <clip-path> only affects
