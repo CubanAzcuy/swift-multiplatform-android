@@ -116,6 +116,10 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
         super.dispatchHoverEvent(e)
     }
     override fun onGenericMotionEvent(e: MotionEvent): Boolean = mine {
+        if (started && e.actionMasked == MotionEvent.ACTION_SCROLL && e.isFromSource(android.view.InputDevice.SOURCE_ROTARY_ENCODER)) {
+            val c = android.view.ViewConfiguration.get(context)
+            if (Bridge.mouse(3, e.deviceId.toFloat(), 0f, 0f, e.getAxisValue(MotionEvent.AXIS_SCROLL), c.scaledHorizontalScrollFactor, c.scaledVerticalScrollFactor)) return@mine true
+        }
         if (started && e.actionMasked == MotionEvent.ACTION_SCROLL && e.isFromSource(android.view.InputDevice.SOURCE_CLASS_POINTER)) {
             val c = android.view.ViewConfiguration.get(context)
             if (Bridge.mouse(0, e.x, e.y, e.getAxisValue(MotionEvent.AXIS_HSCROLL), e.getAxisValue(MotionEvent.AXIS_VSCROLL), c.scaledHorizontalScrollFactor, c.scaledVerticalScrollFactor)) return@mine true
@@ -737,6 +741,9 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
         for (k in layers.size() - 1 downTo 0) if (layers.valueAt(k).owner === this) { layers.valueAt(k).node.discardDisplayList(); layers.removeAt(k) }
         roots = IntArray(0); holders.clear(); natives.removeAllViews(); requestLayout()     // text layouts stay: Swift keeps its texts and says when one is free
     }
+    /** Modifier.onInterceptKeyBeforeSoftKeyboard. The highest free bit of the meta state tells Swift that the keyboard hasn't seen the key. */
+    override fun dispatchKeyEventPreIme(e: KeyEvent): Boolean =
+        started && isFocused && mine { Bridge.key(e.keyCode, e.metaState or 0x40000000, e.unicodeChar and android.view.KeyCharacterMap.COMBINING_ACCENT_MASK, e.action == KeyEvent.ACTION_DOWN) } || super.dispatchKeyEventPreIme(e)
     override fun dispatchKeyEvent(e: KeyEvent): Boolean {
         if (e.keyCode == KeyEvent.KEYCODE_BACK && e.action == KeyEvent.ACTION_UP && goBack()) return true
         return super.dispatchKeyEvent(e)
@@ -763,6 +770,8 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
             // Sent after a frame, when the field's input connection is there.
             17 -> if (Build.VERSION.SDK_INT >= 34) postOnAnimation { imm.startStylusHandwriting(this) }
             9 -> { darkBarIcons = a != 0; applyBarIcons() }
+            18 -> keepScreenOn = a != 0
+            19 -> if (Build.VERSION.SDK_INT >= 35) setContentSensitivity(if (a != 0) CONTENT_SENSITIVITY_SENSITIVE else CONTENT_SENSITIVITY_NOT_SENSITIVE)
         }
     }
     private val keysDown = HashSet<Int>()
