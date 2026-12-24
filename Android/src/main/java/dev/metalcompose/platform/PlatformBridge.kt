@@ -34,6 +34,7 @@ object PlatformBridge {
         add(NotificationsPlugin())
         add(ConnectivityPlugin())
         add(ScreenPlugin())
+        add(CameraPlugin())
     }
 
     /** In `onCreate`, after `super.onCreate`: results that wait for the app are only handed out to launchers that are back by `onStart`. */
@@ -43,6 +44,7 @@ object PlatformBridge {
         attached = try { nativeAttach(); true } catch (e: UnsatisfiedLinkError) { false }
         if (attached != true) return
         CurrentActivityTracker.track(activity)
+        NotificationTaps.watch(activity)
         router.install(activity)
     }
 
