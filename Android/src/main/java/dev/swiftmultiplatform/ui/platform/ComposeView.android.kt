@@ -772,12 +772,14 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
             17 -> if (Build.VERSION.SDK_INT >= 34) postOnAnimation { imm.startStylusHandwriting(this) }
             9 -> { darkBarIcons = a != 0; applyBarIcons() }
             18 -> keepScreenOn = a != 0
+            20 -> try { playSoundEffect(android.view.SoundEffectConstants.CLICK) } catch (_: android.os.DeadObjectException) {}
             19 -> if (Build.VERSION.SDK_INT >= 35) setContentSensitivity(if (a != 0) CONTENT_SENSITIVITY_SENSITIVE else CONTENT_SENSITIVITY_NOT_SENSITIVE)
         }
     }
     private val keysDown = HashSet<Int>()
+    private val deadKeys = dev.swiftmultiplatform.foundation.text.DeadKeyCombiner()
     override fun onKeyDown(code: Int, e: KeyEvent): Boolean = mine {
-        if (!Bridge.key(code, e.metaState, e.unicodeChar and android.view.KeyCharacterMap.COMBINING_ACCENT_MASK, true)) return@mine super.onKeyDown(code, e)
+        if (!Bridge.key(code, e.metaState, deadKeys.consume(e), true)) return@mine super.onKeyDown(code, e)
         keysDown += code; true
     }
     override fun onKeyUp(code: Int, e: KeyEvent): Boolean {
