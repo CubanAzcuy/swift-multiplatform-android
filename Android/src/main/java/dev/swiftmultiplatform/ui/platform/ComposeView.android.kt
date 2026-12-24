@@ -183,6 +183,7 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
         if (!android.animation.ValueAnimator.areAnimatorsEnabled()) f = f or 32
         if (Build.VERSION.SDK_INT >= 31 && c.fontWeightAdjustment in 1..1000) f = f or 64
         if (android.provider.Settings.System.getInt(context.contentResolver, android.provider.Settings.System.TEXT_SHOW_PASSWORD, 1) != 0) f = f or 256
+        if (context.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_LEANBACK)) f = f or 1024
         if (hasKeyboardAndMouse()) f = f or 128
         if (!isInTouchMode) f = f or 512
         val dialog = resources.getIdentifier("config_prefDialogWidth", "dimen", "android")

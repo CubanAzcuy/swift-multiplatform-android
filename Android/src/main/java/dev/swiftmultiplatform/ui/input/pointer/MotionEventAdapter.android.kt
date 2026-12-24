@@ -49,6 +49,7 @@ internal class MotionEventAdapter {
         }
         w.put(e.pointerCount * 5, e.buttonState); w.put(e.pointerCount * 5 + 1, e.metaState)
         w.put(e.pointerCount * 5 + 2, java.lang.Float.floatToRawIntBits(handwritingSlop))
+        w.put(e.pointerCount * 5 + 3, if (android.os.Build.VERSION.SDK_INT >= 29) e.classification else 0)
         val changed = composeId(e.getPointerId(e.actionIndex))
         if (action == 3) ids.clear()
         removeStaleIds(e)
