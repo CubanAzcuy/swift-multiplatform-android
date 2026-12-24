@@ -439,6 +439,7 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
             25 -> i += 2
             27 -> i += 2 + c[i + 1]
             28 -> i += 2
+            29 -> i += 2 + c[i + 1]
             else -> error("command ${c[i]}")
         }
         before?.let { drop(l, it) }
@@ -498,6 +499,13 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
             10 -> { dev.swiftmultiplatform.foundation.OverscrollEffects.remove(w.get(i + 1)); i += 2 }
             8 -> { val n = w.get(i + 1); c = IntArray(n + 1) { w.get(i + 1 + it) }; readPath(0); free = Path(path); i += 2 + n }
             6 -> { val from = i + 2; roots = IntArray(w.get(i + 1)) { w.get(from + it) }; i = from + roots.size }
+            11 -> {      // GraphicsLayerV29: rotationX, rotationY, cameraDistance, compositingStrategy
+                val l = layer(w.get(i + 1)); val n = l.node; changed(l)
+                n.rotationX = f(i + 2); n.rotationY = f(i + 3); n.setCameraDistance(f(i + 4))
+                val strategy = w.get(i + 5)
+                n.setUseCompositingLayer(strategy == 1, null); n.setHasOverlappingRendering(strategy != 2)
+                i += 6
+            }
             else -> error("op $op at $i of $count")
         }
         // After every property is in place: whether a child has a shadow decides how its parent draws it.
@@ -532,6 +540,22 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
             else -> { path.close(); i += 1 }
         }
         return end
+    }
+
+    private var effectAt = 0
+    /** AndroidPathEffect.android.kt */
+    private fun readPathEffect(): android.graphics.PathEffect {
+        val i = effectAt
+        return when (c[i]) {
+            1 -> { val n = c[i + 1]; effectAt = i + 3 + n; android.graphics.DashPathEffect(FloatArray(n) { g(i + 3 + it) }, g(i + 2)) }
+            2 -> { effectAt = i + 2; android.graphics.CornerPathEffect(g(i + 1)) }
+            3 -> { effectAt = i + 1; val outer = readPathEffect(); android.graphics.ComposePathEffect(outer, readPathEffect()) }
+            else -> {
+                effectAt = readPath(i + 4)
+                android.graphics.PathDashPathEffect(Path(path), g(i + 1), g(i + 2), when (c[i + 3]) {
+                    0 -> android.graphics.PathDashPathEffect.Style.TRANSLATE; 1 -> android.graphics.PathDashPathEffect.Style.ROTATE; else -> android.graphics.PathDashPathEffect.Style.MORPH })
+            }
+        }
     }
 
     private fun gradient(i: Int): Shader = Haze.gradient(c, i)
@@ -661,6 +685,15 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
             23 -> { picture(cv, l0, i); i += 11 + c[i + 10] }
             24 -> { image(cv, l0.images[c[i + 1]] ?: AndroidImageBitmaps[c[i + 1]]!!, i); i += 14 + c[i + 13] }
             28 -> i += 2          // see record
+            29 -> {
+                if (c[i + 1] == 0) { paint.strokeJoin = Paint.Join.MITER; paint.strokeMiter = 4f; paint.pathEffect = null } else {
+                    paint.strokeJoin = when (c[i + 2]) { 1 -> Paint.Join.ROUND; 2 -> Paint.Join.BEVEL; else -> Paint.Join.MITER }
+                    paint.strokeMiter = g(i + 3)
+                    effectAt = i + 4
+                    paint.pathEffect = if (c[i + 1] > 2) readPathEffect() else null
+                }
+                i += 2 + c[i + 1]
+            }
             25 -> { blend = if (c[i + 1] < 0) null else blendModes[c[i + 1]]; paint.blendMode = blend; i += 2 }
             else -> error("command $op at $i")
         }
@@ -733,7 +766,7 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
     override fun onInterceptTouchEvent(e: MotionEvent) = true
     override fun onTouchEvent(e: MotionEvent): Boolean {
         touching = e
-        if (started) mine { motionEventAdapter.send(e) }
+        if (started && mine { motionEventAdapter.send(e) }) parent?.requestDisallowInterceptTouchEvent(true)
         touching = null
         return true
     }

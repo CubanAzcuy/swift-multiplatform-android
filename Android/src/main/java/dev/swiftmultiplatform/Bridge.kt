@@ -118,7 +118,7 @@ object Bridge {
     }
     @JvmStatic external fun frame(buffer: ByteBuffer, nanos: Long): Int
     @JvmStatic external fun copy(buffer: ByteBuffer): Int
-    @JvmStatic external fun touch(action: Int, changed: Int, count: Int, uptime: Long)
+    @JvmStatic external fun touch(action: Int, changed: Int, count: Int, uptime: Long): Boolean
     fun writeWindow(w: Int, h: Int, density: Float, fontScale: Float, flags: Int, dialogWidth: Int, folds: IntArray) {
         words.put(6, folds.size / 5); for (i in folds.indices) words.put(7 + i, folds[i])
         words.put(0, w); words.put(1, h); words.put(2, density.toRawBits()); words.put(3, fontScale.toRawBits()); words.put(4, flags); words.put(5, dialogWidth)

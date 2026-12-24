@@ -30,13 +30,14 @@ internal class MotionEventAdapter {
     private var previousToolType = -1
     private var previousSource = -1
 
-    fun send(e: MotionEvent) {
+    /** True while something in the content moves with the finger. */
+    fun send(e: MotionEvent): Boolean {
         val action = when (e.actionMasked) {
             ACTION_DOWN, ACTION_POINTER_DOWN -> 0
             ACTION_UP, ACTION_POINTER_UP -> 1
             ACTION_MOVE -> 2
             ACTION_CANCEL -> 3
-            else -> return
+            else -> return false
         }
         clearOnDeviceChange(e)
         if (action == 0) { val p = e.getPointerId(e.actionIndex); if (ids.indexOfKey(p) < 0) ids.put(p, nextId++) }
@@ -51,7 +52,7 @@ internal class MotionEventAdapter {
         val changed = composeId(e.getPointerId(e.actionIndex))
         if (action == 3) ids.clear()
         removeStaleIds(e)
-        Bridge.touch(action, changed, e.pointerCount, e.eventTime)
+        return Bridge.touch(action, changed, e.pointerCount, e.eventTime)
     }
     private fun composeId(p: Int): Int { val i = ids.indexOfKey(p); return if (i >= 0) ids.valueAt(i) else nextId++.also { ids.put(p, it) } }
     private fun removeStaleIds(e: MotionEvent) {
