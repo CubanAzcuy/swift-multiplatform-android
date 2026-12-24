@@ -32,6 +32,7 @@ class AndroidCapabilityDispatcher {
     private val running = HashMap<Long, CapabilityRequest>()
 
     fun capability(id: String, run: (CapabilityRequest) -> Unit) { capabilities[id] = run }
+    internal fun has(id: String) = capabilities.containsKey(id)
 
     internal fun invoke(requestId: Long, capabilityId: String, payload: ByteArray) {
         val request = CapabilityRequest(requestId, BinaryValue.decode(payload), this)

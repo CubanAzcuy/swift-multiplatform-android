@@ -26,6 +26,8 @@ class AndroidActivityResultRouter {
     @Suppress("UNCHECKED_CAST")
     fun <I, O> contract(id: String, contract: BridgeContract<I, O>) { contracts[id] = contract as BridgeContract<Any?, Any?> }
 
+    internal fun has(contractId: String) = contracts.containsKey(contractId)
+
     internal fun install(activity: ComponentActivity) {
         launchers.clear()       // they belonged to the activity before
         val saved = activity.savedStateRegistry.consumeRestoredStateForKey(STATE)

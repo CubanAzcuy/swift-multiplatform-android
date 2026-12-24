@@ -35,6 +35,7 @@ object PlatformBridge {
         add(ConnectivityPlugin())
         add(ScreenPlugin())
         add(CameraPlugin())
+        dispatcher.capability("platform.isAvailable") { it.success(router.has(it.input as String) || dispatcher.has(it.input as String)) }
     }
 
     /** In `onCreate`, after `super.onCreate`: results that wait for the app are only handed out to launchers that are back by `onStart`. */
