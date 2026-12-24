@@ -186,9 +186,11 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
         if (context.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_LEANBACK)) f = f or 1024
         if (hasKeyboardAndMouse()) f = f or 128
         if (!isInTouchMode) f = f or 512
+        f = f or dev.swiftmultiplatform.ui.adaptive.deviceFacts(context, docked)
         val dialog = resources.getIdentifier("config_prefDialogWidth", "dimen", "android")
         Bridge.writeWindow(w, h, resources.displayMetrics.density, c.fontScale, f, if (dialog != 0) resources.getDimensionPixelSize(dialog) else Math.round(320 * resources.displayMetrics.density), folds.words())
     }
+    private var docked = false
     private val folds = dev.swiftmultiplatform.window.FoldingFeatures(this) { sendWindow() }
     private val inputManager get() = context.getSystemService(android.hardware.input.InputManager::class.java)
     private val inputDevices = object : android.hardware.input.InputManager.InputDeviceListener {
@@ -356,6 +358,7 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
     private var returned = false
     override fun onWindowVisibilityChanged(visibility: Int) { super.onWindowVisibilityChanged(visibility); if (visibility == VISIBLE) { returned = true; invalidate() } }
     override fun onAttachedToWindow() {
+        docked = dev.swiftmultiplatform.ui.adaptive.isDocked(context)
         super.onAttachedToWindow(); returned = true; inputManager.registerInputDeviceListener(inputDevices, null); viewTreeObserver.addOnTouchModeChangeListener(touchMode)
         activity?.let { folds.start(it) }
         if (rootView.findFocus() == null) requestFocus()       // the first view in the window; a second one doesn't take it away
