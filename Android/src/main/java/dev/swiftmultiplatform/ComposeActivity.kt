@@ -2,7 +2,6 @@ package dev.swiftmultiplatform
 
 import android.os.Bundle
 import androidx.activity.ComponentActivity
-import dev.swiftmultiplatform.platform.PlatformBridge
 
 /** An activity that shows the app's Swift content. An app can use it as it is, or put a [ComposeView] in its own layout. */
 open class ComposeActivity : ComponentActivity() {
@@ -10,7 +9,6 @@ open class ComposeActivity : ComponentActivity() {
         private set
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        PlatformBridge.install(this)     // before onStart, for results that wait
         enableEdgeToEdge()
         composeView = ComposeView(this)
         composeView.id = R.id.compose_view     // Android only saves the state of views with an id
