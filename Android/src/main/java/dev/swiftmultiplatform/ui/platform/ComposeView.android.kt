@@ -173,7 +173,8 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
         super.onFocusChanged(gain, direction, previous)
         if (!gain && started && !hasFocus()) mine { if (Bridge.hasField()) Bridge.clearFocus() }
     }
-    fun swiftWantsFrame() { if (!wanted) { wanted = true; if (!holding) postInvalidateOnAnimation() } }
+    fun swiftWantsFrame() { if (!wanted) { wanted = true; if (!holding) frames.schedule() } }
+    private val frames = AndroidUiFrameClock(this) { if (started && lifecycle >= 2 && isAttachedToWindow && wanted && !holding) mine { runFrame() } }
 
     override fun onMeasure(ws: Int, hs: Int) { setMeasuredDimension(MeasureSpec.getSize(ws), MeasureSpec.getSize(hs)); natives.measure(ws, hs) }
     override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
@@ -357,7 +358,7 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
     private fun holdUntilCommitted() {
         if (!holdFirstFrame || Build.VERSION.SDK_INT < 29) return
         holding = true
-        viewTreeObserver.registerFrameCommitCallback { post { holding = false; if (wanted) postInvalidateOnAnimation() } }
+        viewTreeObserver.registerFrameCommitCallback { post { holding = false; if (wanted) frames.schedule() } }
     }
 
     private fun f(i: Int) = Float.fromBits(w.get(i))
@@ -367,23 +368,25 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
         if (!started) return
         mine { drawContent(canvas); cursorAnchor.onDrawn() }
     }
+    /** Swift's frame: composition, layout and the drawing that changed. */
+    private fun runFrame() {
+        wanted = false
+        val t0 = System.nanoTime()
+        var n = Bridge.frame(buffer, frames.frameTimeNanos())
+        if (n < 0) { buffer = ByteBuffer.allocateDirect(-n * 8).order(ByteOrder.nativeOrder()); w = buffer.asIntBuffer(); n = Bridge.copy(buffer) }
+        val t1 = System.nanoTime()
+        anyRecorded = false; stamp++
+        if (n > 0) replay(n)
+        if (anyRecorded) for (r in roots) restore(layer(r))
+        val t2 = System.nanoTime()
+        accessibility.onFrame(); textOverlays.onFrame(); magnifiers.onFrame(); updateBack(); updateBarIcons()
+        swiftNs += t1 - t0; replayNs += t2 - t1; recorded += if (n > 0) Bridge.stat(2) else 0; propsChanged += if (n > 0) Bridge.stat(3) else 0
+        stages += intArrayOf(Bridge.stat(4), Bridge.stat(5), Bridge.stat(6))
+        if (wanted && !holding) frames.schedule()
+    }
     private fun drawContent(canvas: Canvas) {
         if (!wanted && animating.isNotEmpty()) stamp++
-        if (wanted) {
-            wanted = false
-            val t0 = System.nanoTime()
-            var n = Bridge.frame(buffer, t0)
-            if (n < 0) { buffer = ByteBuffer.allocateDirect(-n * 8).order(ByteOrder.nativeOrder()); w = buffer.asIntBuffer(); n = Bridge.copy(buffer) }
-            val t1 = System.nanoTime()
-            anyRecorded = false; stamp++
-            if (n > 0) replay(n)
-            if (anyRecorded) for (r in roots) restore(layer(r))
-            val t2 = System.nanoTime()
-            accessibility.onFrame(); textOverlays.onFrame(); magnifiers.onFrame(); updateBack(); updateBarIcons()
-            swiftNs += t1 - t0; replayNs += t2 - t1; recorded += if (n > 0) Bridge.stat(2) else 0; propsChanged += if (n > 0) Bridge.stat(3) else 0
-            stages += intArrayOf(Bridge.stat(4), Bridge.stat(5), Bridge.stat(6))
-            if (wanted && !holding) { postInvalidateOnAnimation() }
-        }
+        if (wanted) runFrame()
         drawEdges()
         if (returned) { returned = false; for (r in roots) restore(layer(r)) }
         for (i in 0 until holders.size()) { val h = holders.valueAt(i); if (h.isLayoutRequested && h.width > 0) h.placeAt(h.left, h.top, h.width, h.height); if (h.dirty) changed(viewLayers[h.viewId]); h.recordIfNeeded() }
