@@ -629,6 +629,59 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
         }
     }
 
+    /**
+     * ui-test's captureToImage (AndroidImageHelpers.android.kt): the pixels of a part of this view, popups and dialogs in
+     * windows of their own over it; [only] a dialog's layer alone, as PixelCopy of its window has it, or 0. Compose copies the
+     * window or takes a screenshot; a test here holds the main thread, so no new frame reaches the screen: the same RenderNodes
+     * are drawn once more, by a renderer of this call's own. SurfaceViews are not in it.
+     */
+    internal fun captureRegion(left: Int, top: Int, width: Int, height: Int, only: Int): Bitmap? {
+        if (width <= 0 || height <= 0) return null
+        // What the test's own frames drew and this view hasn't heard of.
+        mine {
+            var n = Bridge.untold(buffer)
+            if (n < 0) { buffer = ByteBuffer.allocateDirect(-n * 8).order(ByteOrder.nativeOrder()); w = buffer.asIntBuffer(); n = Bridge.copy(buffer) }
+            if (n > 0) { stamp++; replay(n) }
+        }
+        val node = android.graphics.RenderNode("captureToImage")
+        node.setPosition(0, 0, width, height)
+        val canvas = node.beginRecording()
+        canvas.translate(-left.toFloat(), -top.toFloat())
+        for ((i, r) in roots.withIndex()) {
+            if (only != 0 && r != only) continue
+            val l = layers[r] ?: continue
+            restore(l)
+            val window = if (i > 0) windows.showing(r) else null
+            val dim = window?.entry?.dim ?: -1f
+            if (dim > 0f) canvas.drawColor((dim * 255).toInt() shl 24)
+            canvas.drawRenderNode(l.node)
+            if (i == 0) natives.draw(canvas)
+            else window?.let { p -> canvas.save(); canvas.translate((p.entry.x + p.natives.left).toFloat(), (p.entry.y + p.natives.top).toFloat()); p.natives.draw(canvas); canvas.restore() }
+        }
+        node.endRecording()
+        val reader = android.media.ImageReader.newInstance(width, height, android.graphics.PixelFormat.RGBA_8888, 1,
+            android.hardware.HardwareBuffer.USAGE_GPU_SAMPLED_IMAGE or android.hardware.HardwareBuffer.USAGE_GPU_COLOR_OUTPUT)
+        val renderer = android.graphics.HardwareRenderer()
+        try {
+            renderer.setSurface(reader.surface)
+            renderer.isOpaque = false
+            renderer.setContentRoot(node)
+            // Shadows are lit as the window's are.
+            val theme = context.obtainStyledAttributes(intArrayOf(android.R.attr.ambientShadowAlpha, android.R.attr.spotShadowAlpha))
+            renderer.setLightSourceAlpha(theme.getFloat(0, 0.039f), theme.getFloat(1, 0.19f))
+            theme.recycle()
+            val d = resources.displayMetrics.density
+            val at = IntArray(2); getLocationOnScreen(at)
+            renderer.setLightSourceGeometry(resources.displayMetrics.widthPixels / 2f - at[0] - left, -(at[1] + top).toFloat(), 500 * d, 800 * d)
+            renderer.createRenderRequest().setWaitForPresent(true).syncAndDraw()
+            val image = reader.acquireNextImage() ?: return null
+            val pixels = image.hardwareBuffer ?: return null
+            val bitmap = Bitmap.wrapHardwareBuffer(pixels, android.graphics.ColorSpace.get(android.graphics.ColorSpace.Named.SRGB))?.copy(Bitmap.Config.ARGB_8888, false)
+            pixels.close(); image.close()
+            return bitmap
+        } finally { renderer.destroy(); reader.close() }
+    }
+
     /** A popup's or dialog's layer, in its own window, in the ComposeView's coordinates. */
     internal fun drawWindow(canvas: Canvas, id: Int) {
         val l = layers[id] ?: return

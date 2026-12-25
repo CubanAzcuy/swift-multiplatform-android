@@ -120,6 +120,10 @@ object Bridge {
     @JvmStatic external fun touchedBeyondWindows()
     @JvmStatic external fun showLayoutBounds(on: Boolean)
     @JvmStatic fun view(number: Int): Any? = views[number]
+    /** ui-test's captureToImage: ComposeView.captureRegion. */
+    @JvmStatic fun captureRegion(number: Int, left: Int, top: Int, width: Int, height: Int, only: Int): Any? = views[number]?.captureRegion(left, top, width, height, only)
+    /** What Swift recorded in frames of a test's own, which this side did not ask for; as frame(). */
+    @JvmStatic external fun untold(buffer: ByteBuffer): Int
     @JvmStatic fun windowToken(number: Int, layer: Int, token: Any?) { (token as? android.os.IBinder)?.let { views[number]?.windowToken(layer, it) } }
     @JvmStatic external fun positionChanged(windowX: Int, windowY: Int, screenX: Int, screenY: Int, windowWidth: Int, windowHeight: Int, a: Float, b: Float, c: Float, d: Float)
     @JvmStatic fun recommendedTimeout(ms: Int, flags: Int) = host?.accessibility?.manager?.getRecommendedTimeoutMillis(ms, flags) ?: ms
