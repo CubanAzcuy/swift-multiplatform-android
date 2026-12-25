@@ -532,8 +532,16 @@ object Bridge {
             return dev.swiftmultiplatform.ui.unit.FontScaling.spToDp(px / m.density, m.scaledDensity / m.density) * m.density
         return android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_SP, px / m.density, m)
     }
+    /** Where the next paragraph's words are: [words], or a buffer of its own when that is too small. */
+    private var request = words
+    @JvmStatic fun paragraphRoom(count: Int): ByteBuffer {
+        val room = ByteBuffer.allocateDirect(count * 4).order(ByteOrder.nativeOrder())
+        request = room.asIntBuffer()
+        return room
+    }
+    private fun requested(spans: Int): Extra { val from = request; request = words; return Extra(spans * 9, from) }
     /** droidExtra's words, after the span words: the paragraph's header, then records. */
-    private class Extra(private val at: Int, private val words: java.nio.IntBuffer) {
+    private class Extra(private val at: Int, val words: java.nio.IntBuffer) {
         val size = words.get(at)
         operator fun get(i: Int) = words.get(at + 1 + i)
         fun float(i: Int) = Float.fromBits(get(i))
@@ -600,6 +608,7 @@ object Bridge {
     private fun styled(text: CharSequence, count: Int, e: Extra): SpannableString {
         val s = SpannableString(text)
         val plain = text
+        val words = e.words
         fun set(x: Any, a: Int, b: Int) { if (a >= 0 && a < b && b <= plain.length) s.setSpan(x, a, b, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE) }
         fun span(k: Int) {
             val o = k * 9; val a = words.get(o); val b = minOf(words.get(o + 1), plain.length); val has = words.get(o + 2)
@@ -754,13 +763,13 @@ object Bridge {
      * to keep the shapes of its words. Both are new here and never touched by this thread again.
      */
     @JvmStatic fun measureTextInBackground(executor: java.util.concurrent.Executor, plain: String, size: Float, weight: Int, italic: Boolean, face: Int, spans: Int, letterSpacing: Float, lineHeight: Float, look: Int, fontScale: Float) {
-        val e = Extra(spans * 9, words)
+        val e = requested(spans)
         val (s, p, _) = paragraph(plain, size, weight, italic, face, spans, letterSpacing, lineHeight, look, fontScale, e, false)
         backgroundTextMeasurement(executor, s, p, e.direction)
     }
     /** Swift asks for a paragraph; Android shapes and measures it. The result goes back through [text]. */
     @JvmStatic fun measureText(plain: String, size: Float, weight: Int, italic: Boolean, width: Int, maxLines: Int, ellipsis: Boolean, face: Int, spans: Int, minWidth: Int, letterSpacing: Float, lineHeight: Float, look: Int, fontScale: Float): Int {
-        val e = Extra(spans * 9, words)
+        val e = requested(spans)
         val (s, p, span) = paragraph(plain, size, weight, italic, face, spans, letterSpacing, lineHeight, look, fontScale, e, true)
         var laid = lay(s, p, width, maxLines, minWidth, look, e)
         var text: CharSequence = s
