@@ -48,14 +48,14 @@ import dev.swiftmultiplatform.AndroidComposeViewAccessibilityDelegateCompat
 
 /** One window of Swift's list: [ComposeView] pixels, and the flags of AndroidWindowFlag. */
 internal data class WindowEntry(val layer: Int, val semantics: Int, val dialog: Boolean, val x: Int, val y: Int, val width: Int, val height: Int,
-    val flags: Int, val blur: Int, val dim: Float) {
+    val flags: Int, val blur: Int, val dim: Float, val type: Int) {
     val focusable get() = flags and FOCUSABLE != 0
     val leaving get() = flags and LEAVING != 0
     companion object {
-        const val SIZE = 10
+        const val SIZE = 11
         const val FOCUSABLE = 1; const val NOT_TOUCH_MODAL = 2; const val SECURE_ON = 4; const val SECURE_OFF = 8
         const val EXCLUDE_GESTURES = 16; const val NO_LIMITS = 32; const val LEAVING = 64
-        fun read(w: IntArray, at: Int) = WindowEntry(w[at], w[at + 1], w[at + 2] != 0, w[at + 3], w[at + 4], w[at + 5], w[at + 6], w[at + 7], w[at + 8], Float.fromBits(w[at + 9]))
+        fun read(w: IntArray, at: Int) = WindowEntry(w[at], w[at + 1], w[at + 2] != 0, w[at + 3], w[at + 4], w[at + 5], w[at + 6], w[at + 7], w[at + 8], Float.fromBits(w[at + 9]), w[at + 10])
     }
 }
 
@@ -81,7 +81,7 @@ internal open class PopupLayout(val host: ComposeView, var entry: WindowEntry) :
     open fun show(token: android.os.IBinder?) {
         layoutDirection = host.layoutDirection
         val p = params ?: WindowParams().also {
-            it.type = WindowParams.TYPE_APPLICATION_SUB_PANEL
+            it.type = entry.type
             it.format = PixelFormat.TRANSLUCENT; it.gravity = Gravity.START or Gravity.TOP; it.windowAnimations = 0
             it.title = "Pop-Up Window"
             // Room for the shadows of what is in it, which would be cut at the window's edge (PopupLayout's maxSupportedElevation).

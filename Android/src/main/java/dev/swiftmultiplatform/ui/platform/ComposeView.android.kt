@@ -87,6 +87,13 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
     }
     /** Ends the content here; it starts again at the next layout. */
     fun disposeComposition() = end()
+    /** AbstractComposeView.createComposition: composes now rather than at the first measure or layout. */
+    fun createComposition() {
+        check(isAttachedToWindow) { "createComposition requires the View to be attached to a window" }
+        if (started) return
+        val m = resources.displayMetrics
+        start(if (width > 0) width else m.widthPixels, if (height > 0) height else m.heightPixels)
+    }
     /** Whether there is a composition, as AbstractComposeView.hasComposition. */
     val hasComposition: Boolean get() = started
     val holders = SparseArray<ViewHolder>()
@@ -160,14 +167,15 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
             val exit = e.actionMasked == MotionEvent.ACTION_HOVER_EXIT
             if (tool == MotionEvent.TOOL_TYPE_MOUSE) motionEventAdapter.hover = android.graphics.PointF(e.x, e.y)
             // AndroidComposeView: Android sends an exit right before a press too. It waits, and a press that follows drops it.
+            val id = motionEventAdapter.hoverId(e) + 1f
             if (exit && e.x >= 0 && e.x <= width && e.y >= 0 && e.y <= height) {
-                if (e.buttonState == 0) { hoverExit?.let(::removeCallbacks); hoverExit = hoverGone(e.x, e.y, tool).also { postDelayed(it, 8) } }
-            } else { sendHoverExit(); Bridge.mouse(if (exit) 2 else 1, e.x, e.y, tool.toFloat(), 0f, 0f, 0f) }
+                if (e.buttonState == 0) { hoverExit?.let(::removeCallbacks); hoverExit = hoverGone(e.x, e.y, tool, id).also { postDelayed(it, 8) } }
+            } else { sendHoverExit(); Bridge.mouse(if (exit) 2 else 1, e.x, e.y, tool.toFloat(), id, 0f, 0f) }
         }
         return false
     }
     private var hoverExit: Runnable? = null
-    private fun hoverGone(x: Float, y: Float, tool: Int) = Runnable { hoverExit = null; if (started) mine { Bridge.mouse(2, x, y, tool.toFloat(), 0f, 0f, 0f) } }
+    private fun hoverGone(x: Float, y: Float, tool: Int, id: Float) = Runnable { hoverExit = null; if (started) mine { Bridge.mouse(2, x, y, tool.toFloat(), id, 0f, 0f) } }
     /** Sends an exit that still waits, at once. */
     private fun sendHoverExit() { hoverExit?.let { removeCallbacks(it); it.run() } }
     override fun onGenericMotionEvent(e: MotionEvent): Boolean = mine {
@@ -281,6 +289,8 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
         val wm = MeasureSpec.getMode(ws); val hm = MeasureSpec.getMode(hs)
         var w = MeasureSpec.getSize(ws); var h = MeasureSpec.getSize(hs)
         val exact = wm == MeasureSpec.EXACTLY && hm == MeasureSpec.EXACTLY
+        // Another padding is part of what is measured.
+        if (started && sentPadding != padding()) sendWindow(windowSize.first, windowSize.second)
         // To measure the content it has to be there. Until the view has its size, an open side counts as the screen's.
         if (!exact && !started && isAttachedToWindow) {
             val m = resources.displayMetrics
@@ -299,15 +309,21 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
         natives.layout(0, 0, r - l, b - t)
         if (r <= l || b <= t) return
         if (started && changed) post { updateArea() }
-        if (!started) start(r - l, b - t) else if (changed || windowSize != (r - l to b - t)) sendWindow(r - l, b - t)
+        if (!started) start(r - l, b - t) else if (changed || windowSize != (r - l to b - t) || sentPadding != padding()) sendWindow(r - l, b - t)
     }
     /** The size Swift was last told. */
     private var windowSize = 0 to 0
+    private var sentPadding = listOf(0, 0, 0, 0)
+    private fun padding() = listOf(paddingLeft, paddingTop, paddingRight, paddingBottom)
     private fun start(w: Int, h: Int) {
         started = true; Bridge.started(this)
         mine {
             writeWindow(w, h); val tree = treeState.restore()
             val models = ViewModelNumber.of(this@ComposeView) ?: activity?.let { ActivityStores.of(it) } ?: 0
+            // Inside an AndroidView the content takes what is provided around that (WindowRecomposer's parent in the view tree).
+            var above = parent
+            while (above != null && above !is ViewHolder) above = above.parent
+            (above as? ViewHolder)?.let { Bridge.parentComposition(it.viewId) }
             Bridge.start(number, screen, models, Bridge.text, savedState ?: tree); savedState = null
             Bridge.lifecycle(lifecycle); insetsListener.send(); updatePosition(true)
             contentCapture?.setStarted(lifecycle >= 2)
@@ -317,11 +333,11 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
 
     // The window: size and settings, insets, lifecycle, saved state, Back.
     private fun writeWindow(w: Int, h: Int) {
-        windowSize = w to h
+        windowSize = w to h; sentPadding = padding(); sentDirection = layoutDirection
         val c = resources.configuration; val m = accessibility.manager
         var f = 0
         if (c.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK == android.content.res.Configuration.UI_MODE_NIGHT_YES) f = f or 1
-        if (c.layoutDirection == LAYOUT_DIRECTION_RTL) f = f or 2
+        if (layoutDirection == LAYOUT_DIRECTION_RTL) f = f or 2
         if (hasWindowFocus() || !isAttachedToWindow || windows.focused != null) f = f or 4
         if (m.isEnabled && m.isTouchExplorationEnabled) f = f or 8
         // AccessibilityServiceStateProvider.android.kt: Switch Access and Voice Access, told by name from Android 13 on.
@@ -345,7 +361,7 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
         val v = android.view.ViewConfiguration.get(context); val pen = Build.VERSION.SDK_INT >= 34
         return intArrayOf(android.view.ViewConfiguration.getLongPressTimeout(), android.view.ViewConfiguration.getDoubleTapTimeout(), v.scaledTouchSlop,
             v.scaledMaximumFlingVelocity, v.scaledMinimumFlingVelocity, if (pen) v.scaledHandwritingSlop else -1, if (pen) v.scaledHandwritingGestureLineMargin else -1,
-            fontWeightAdjustment(), context.readAnimationScale().toRawBits(), *configurationWords(resources.configuration))
+            fontWeightAdjustment(), context.readAnimationScale().toRawBits(), *configurationWords(resources.configuration), paddingLeft, paddingTop, paddingRight, paddingBottom)
     }
     /** AndroidFontResolveInterceptor's getFontWeightAdjustment: 0 before Android 12 or when not set. */
     private fun fontWeightAdjustment(): Int {
@@ -381,6 +397,13 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
     private fun sendWindow(w: Int = width, h: Int = height) { if (started && w > 0 && h > 0) mine { writeWindow(w, h); Bridge.update() } }
     /** An accessibility service came or went: the window's words say which run. */
     internal fun accessibilityChanged() = sendWindow()
+    /** The View's direction, which a parent or android:layoutDirection may set, is the content's. */
+    private var sentDirection = -1
+    override fun onRtlPropertiesChanged(direction: Int) {
+        super.onRtlPropertiesChanged(direction)
+        // Null while the View's own constructor runs.
+        if (sentDirection != -1 && sentDirection != direction) sendWindow()
+    }
     override fun onConfigurationChanged(c: android.content.res.Configuration) {
         super.onConfigurationChanged(c); sendWindow()
         // enableEdgeToEdge's own listener puts the phone's theme back on a turn; what the app chose comes after it.
@@ -637,11 +660,19 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
         getLocationOnScreen(positionNow)
         val w = rootView.width; val h = rootView.height
         updateArea()
-        if (!force && wx == position[0] && wy == position[1] && positionNow[0] == position[2] && positionNow[1] == position[3] && w == position[4] && h == position[5]) return
+        // How this view and what it is in are scaled or turned (the linear part of the view-to-window matrix).
+        viewToWindow.reset()
+        var v: View? = this
+        while (v != null) { viewToWindow.postConcat(v.matrix); v = v.parent as? View }
+        viewToWindow.getValues(viewToWindowValues)
+        val turned = !viewToWindowValues.contentEquals(sentViewToWindow)
+        if (!force && !turned && wx == position[0] && wy == position[1] && positionNow[0] == position[2] && positionNow[1] == position[3] && w == position[4] && h == position[5]) return
+        viewToWindowValues.copyInto(sentViewToWindow)
         windows.reposition()
         position[0] = wx; position[1] = wy; position[2] = positionNow[0]; position[3] = positionNow[1]; position[4] = w; position[5] = h
-        mine { Bridge.positionChanged(wx, wy, positionNow[0], positionNow[1], w, h) }
+        mine { Bridge.positionChanged(wx, wy, positionNow[0], positionNow[1], w, h, sentViewToWindow[Matrix.MSCALE_X], sentViewToWindow[Matrix.MSKEW_Y], sentViewToWindow[Matrix.MSKEW_X], sentViewToWindow[Matrix.MSCALE_Y]) }
     }
+    private val viewToWindow = Matrix(); private val viewToWindowValues = FloatArray(9); private val sentViewToWindow = FloatArray(9)
     private val layoutWatch = android.view.ViewTreeObserver.OnGlobalLayoutListener { updatePosition() }
     private val scrollWatch = android.view.ViewTreeObserver.OnScrollChangedListener { updatePosition() }
 
@@ -1140,11 +1171,13 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
         extractedTextMonitor = null; cursorAnchor.stop()
         StatelessInputConnection(this)
     }
+    /** TextInputServiceAndroid: while another editor of the window has the focus, the keyboard is its. */
+    private fun otherEditorFocused() = !inputView.isFocused && inputView.rootView.findFocus()?.onCheckIsTextEditor() == true
     /** The numbers are Swift's ImeCall. */
     fun ime(what: Int, a: Int, b: Int, c: Int, d: Int): Unit = mine {
         when (what) {
             0 -> { val v = inputView; if (!v.isFocused) v.requestFocus(); imm.restartInput(v) }
-            1 -> { wantsKeyboard = false; imm.hideSoftInputFromWindow(inputView.windowToken, 0); if (!Bridge.hasInput()) imm.restartInput(inputView) }
+            1 -> { wantsKeyboard = false; if (!otherEditorFocused()) { imm.hideSoftInputFromWindow(inputView.windowToken, 0); if (!Bridge.hasInput()) imm.restartInput(inputView) } }
             2 -> { imm.updateSelection(inputView, a, b, c, d); updateExtractedText() }
             26 -> updateExtractedText()
             27 -> if (Build.VERSION.SDK_INT >= 34) imm.prepareStylusHandwritingDelegation(inputView)
@@ -1155,8 +1188,9 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
             5 -> performHapticFeedback(android.view.HapticFeedbackConstants.TEXT_HANDLE_MOVE)
             6 -> performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
             7 -> performHapticFeedback(feedbackConstantOrFallback(a))
-            8 -> { wantsKeyboard = false; imm.hideSoftInputFromWindow(inputView.windowToken, 0) }
-            in 10..16 -> autofillManager.call(what, a, b, c, d)
+            8 -> { wantsKeyboard = false; if (!otherEditorFocused()) imm.hideSoftInputFromWindow(inputView.windowToken, 0) }
+            in 10..16, 61 -> autofillManager.call(what, a, b, c, d)
+            62 -> requestRectangleOnScreen(android.graphics.Rect(a, b, c, d), false)
             // Sent after a frame, when the field's input connection is there.
             17 -> if (Build.VERSION.SDK_INT >= 34) postOnAnimation { imm.startStylusHandwriting(inputView) }
             9 -> { darkBarIcons = a != 0; applyBarIcons() }

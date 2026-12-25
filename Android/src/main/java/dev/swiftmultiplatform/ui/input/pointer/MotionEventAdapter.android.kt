@@ -27,6 +27,8 @@ internal class MotionEventAdapter {
     var handwritingSlop = 0f
     private var nextId = 0
     private val ids = SparseIntArray()
+    /** Android's ids that hovered: a press that follows keeps Compose's id (activeHoverIds). */
+    private val hoverIds = android.util.SparseBooleanArray()
     private var previousToolType = -1
     private var previousSource = -1
 
@@ -77,6 +79,8 @@ internal class MotionEventAdapter {
     /** Bits as [Bridge.touch] answers them. */
     fun send(e: MotionEvent): Int {
         trackpad(e)?.let { return it }
+        // AndroidComposeView.isBadMotionEvent: some devices send places that are no numbers.
+        for (i in 0 until e.pointerCount) if (!e.getX(i).isFinite() || !e.getY(i).isFinite()) return 0
         val action = when (e.actionMasked) {
             ACTION_DOWN, ACTION_POINTER_DOWN -> 0
             ACTION_UP, ACTION_POINTER_UP -> 1
@@ -108,13 +112,20 @@ internal class MotionEventAdapter {
             at += each
         }
         val changed = composeId(e.getPointerId(e.actionIndex))
-        if (action == 3) ids.clear()
+        if (action == 3) { ids.clear(); hoverIds.clear() }
         removeStaleIds(e)
         return Bridge.touch(action, changed, e.pointerCount, e.eventTime)
     }
+    /** The id of a hovering pointer, which is also that of its press. */
+    fun hoverId(e: MotionEvent): Int {
+        clearOnDeviceChange(e)
+        val p = e.getPointerId(e.actionIndex)
+        hoverIds.put(p, true)
+        return composeId(p)
+    }
     private fun composeId(p: Int): Int { val i = ids.indexOfKey(p); return if (i >= 0) ids.valueAt(i) else nextId++.also { ids.put(p, it) } }
     private fun removeStaleIds(e: MotionEvent) {
-        if (e.actionMasked == ACTION_UP || e.actionMasked == ACTION_POINTER_UP) ids.delete(e.getPointerId(e.actionIndex))
+        if (e.actionMasked == ACTION_UP || e.actionMasked == ACTION_POINTER_UP) e.getPointerId(e.actionIndex).let { if (!hoverIds.get(it)) ids.delete(it) }
         // Remove any ids that don't currently exist in the event.
         if (ids.size() > e.pointerCount) for (i in ids.size() - 1 downTo 0) if (e.findPointerIndex(ids.keyAt(i)) < 0) ids.removeAt(i)
     }
@@ -122,6 +133,6 @@ internal class MotionEventAdapter {
     private fun clearOnDeviceChange(e: MotionEvent) {
         if (e.pointerCount != 1) return
         val tool = e.getToolType(0); val source = e.source
-        if (tool != previousToolType || source != previousSource) { previousToolType = tool; previousSource = source; ids.clear() }
+        if (tool != previousToolType || source != previousSource) { previousToolType = tool; previousSource = source; ids.clear(); hoverIds.clear() }
     }
 }

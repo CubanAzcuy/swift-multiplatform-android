@@ -49,7 +49,7 @@ internal object ClipDatas {
         val kinds = if (d == null) emptyList() else (0 until d.mimeTypeCount).map { d.getMimeType(it) }
         val items = if (clip == null) emptyList() else (0 until clip.itemCount).map { i ->
             val item = clip.getItemAt(i)
-            listOfNotNull(plain(item.text)?.let { "T$it" }, plain(item.htmlText)?.let { "H$it" }, item.uri?.let { "U$it" }).plus(styles(item.text)).joinToString("\u001F")
+            listOfNotNull(plain(item.text)?.let { "T$it" }, plain(item.htmlText)?.let { "H$it" }, item.uri?.let { "U$it" }, plain(item.intent?.toUri(android.content.Intent.URI_INTENT_SCHEME))?.let { "I$it" }).plus(styles(item.text)).joinToString("\u001F")
         }
         return listOf(plain(d?.label) ?: "", kinds.joinToString("\u001F"), items.joinToString("\u001E")).joinToString("\u001D")
     }
@@ -59,7 +59,8 @@ internal object ClipDatas {
         val all = items.split('\u001E').map { item ->
             val all = item.split('\u001F').filter { it.isNotEmpty() }
             val parts = all.associate { it[0] to it.substring(1) }
-            ClipData.Item(parts['T']?.let { styled(it, all) }, parts['H'], null, parts['U']?.let(Uri::parse))
+            val intent = parts['I']?.let { runCatching { android.content.Intent.parseUri(it, android.content.Intent.URI_INTENT_SCHEME) }.getOrNull() }
+            ClipData.Item(parts['T']?.let { styled(it, all) }, parts['H'], intent, parts['U']?.let(Uri::parse))
         }
         return ClipData(ClipDescription(label, kinds.split('\u001F').toTypedArray()), all[0]).apply { all.drop(1).forEach(::addItem) }
     }
