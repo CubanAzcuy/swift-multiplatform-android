@@ -196,7 +196,7 @@ class AndroidTextContextMenuToolbarProvider(private val view: ComposeView) {
         menuActions = known?.let { c -> if (c.actions.isNotEmpty()) c.actions else listOfNotNull(c.legacy) } ?: emptyList()
         val texts = processors()
         menuTexts = texts.map { r ->
-            processText().putExtra(Intent.EXTRA_PROCESS_TEXT_READONLY, editable == 0).putExtra(Intent.EXTRA_PROCESS_TEXT, t.substring(a, b))
+            processText().putExtra(Intent.EXTRA_PROCESS_TEXT_READONLY, editable != 0).putExtra(Intent.EXTRA_PROCESS_TEXT, t.substring(a, b))
                 .setClassName(r.activityInfo.packageName, r.activityInfo.name)
         }
         fun line(kind: String, number: Int, picture: String, label: CharSequence) = "$kind\t$number\t$picture\t" + label.toString().replace('\n', ' ').replace('\t', ' ')
