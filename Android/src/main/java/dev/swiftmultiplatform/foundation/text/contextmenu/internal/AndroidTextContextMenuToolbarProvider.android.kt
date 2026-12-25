@@ -27,7 +27,6 @@ import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.drawable.Drawable
 import android.os.Build
-import android.os.LocaleList
 import android.view.ActionMode
 import android.view.Menu
 import android.view.MenuItem
@@ -130,7 +129,7 @@ class AndroidTextContextMenuToolbarProvider(private val view: ComposeView) {
         val c = view.context
         val s = c.getSystemService(TextClassificationManager::class.java)
             .createTextClassificationSession(TextClassificationContext.Builder(c.packageName, type).build())
-        val k = s.classifyText(TextClassification.Request.Builder(t, a, b).setDefaultLocales(LocaleList.getDefault()).build())
+        val k = s.classifyText(TextClassification.Request.Builder(t, a, b).setDefaultLocales(view.mine { Bridge.classifierLocales() }).build())
         s.destroy()
         @Suppress("DEPRECATION")
         val legacy = k.intent?.takeIf { k.actions.isEmpty() && !k.label.isNullOrEmpty() }?.let {

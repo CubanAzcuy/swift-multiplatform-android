@@ -196,6 +196,8 @@ object Bridge {
     /** EditorInfo's private options, hint locales and whether content is taken. */
     fun editorStrings(): List<String> = imeField(4)?.split('\u001F') ?: emptyList()
     fun hasField() = fieldId() != 0
+    /** The languages of the text the classifier reads (PlatformSelectionBehaviors' localeList). */
+    fun classifierLocales(): android.os.LocaleList = imeField(5)?.takeIf { it.isNotEmpty() }?.let { android.os.LocaleList.forLanguageTags(it) } ?: android.os.LocaleList.getDefault()
     /** Which text input session there is for the keyboard; 0 for none (no field, or an interceptor keeps the request). */
     @JvmStatic external fun inputSession(): Int
     fun hasInput() = inputSession() != 0
@@ -248,13 +250,14 @@ object Bridge {
         val h = host ?: return
         // PlatformSelectionBehaviorsImpl: text in a field or not; 300 ms to make the classifier and 200 for its answer.
         val type = if (hasField()) android.view.textclassifier.TextClassifier.WIDGET_TYPE_EDITTEXT else android.view.textclassifier.TextClassifier.WIDGET_TYPE_TEXTVIEW
+        val locales = classifierLocales()
         classifying.execute {
             val r = runCatching {
                 val m = h.context.getSystemService(android.view.textclassifier.TextClassificationManager::class.java)
                 val began = android.os.SystemClock.uptimeMillis()
                 val s = m.createTextClassificationSession(android.view.textclassifier.TextClassificationContext.Builder(h.context.packageName, type).build())
                 val made = android.os.SystemClock.uptimeMillis()
-                val answer = s.suggestSelection(android.view.textclassifier.TextSelection.Request.Builder(text, start, end).setDefaultLocales(android.os.LocaleList.getDefault()).build())
+                val answer = s.suggestSelection(android.view.textclassifier.TextSelection.Request.Builder(text, start, end).setDefaultLocales(locales).build())
                 s.destroy()
                 answer.takeIf { made - began <= 300 && android.os.SystemClock.uptimeMillis() - made <= 200 }
             }.getOrNull() ?: return@execute
@@ -318,12 +321,73 @@ object Bridge {
                 if (l.isRtlCharAt(o) == (l.getParagraphDirection(l.getLineForOffset(a)) < 0)) l.getPrimaryHorizontal(a) else l.getSecondaryHorizontal(a)
             }
             6 -> if (l.isRtlCharAt(a)) 1f else 0f
+            7 -> boxSide(l, a, true)
+            8 -> boxSide(l, a, false)
+            9 -> longestWord(l)
             else -> {
                 val i = wordsOf?.takeIf { it.first == id } ?: (id to WordIterator(l.text, 0, l.text.length, java.util.Locale.getDefault())).also { wordsOf = it }
                 (if (what == 2) i.second.getWordStart(a) else i.second.getWordEnd(a)).toFloat()
             }
         }
     }
+
+    /** LayoutIntrinsics.computeMinIntrinsicWidth: the ten longest pieces between line break opportunities, measured with their spans. */
+    private fun longestWord(l: android.text.Layout): Float {
+        val breaks = java.text.BreakIterator.getLineInstance(l.paint.textLocale)
+        breaks.setText(l.text.toString())
+        val longest = java.util.PriorityQueue<IntRange>(10, compareBy { it.last - it.first })
+        var start = 0; var end = breaks.next()
+        while (end != java.text.BreakIterator.DONE) {
+            if (longest.size < 10) longest.add(start..end)
+            else if (longest.peek()!!.let { it.last - it.first } < end - start) { longest.poll(); longest.add(start..end) }
+            start = end; end = breaks.next()
+        }
+        return longest.maxOfOrNull { android.text.Layout.getDesiredWidth(l.text, it.first, it.last, l.paint) } ?: 0f
+    }
+    /** TextLayout.getBoundingBox's left or right side of the character at [offset]. */
+    private fun boxSide(l: android.text.Layout, offset: Int, left: Boolean): Float {
+        val o = minOf(offset, maxOf(l.text.length - 1, 0))
+        val line = l.getLineForOffset(o)
+        val ltrLine = l.getParagraphDirection(line) == android.text.Layout.DIR_LEFT_TO_RIGHT
+        val rtlChar = l.text.isNotEmpty() && l.isRtlCharAt(o)
+        val primary = ltrLine != rtlChar
+        // The side the character starts on is the left one for a character that reads left to right.
+        val start = left != rtlChar
+        val at = if (start) o else minOf(o + 1, l.text.length)
+        // Upstream where the next character stands on the next line.
+        return if (!start && line + 1 < l.lineCount && at == l.getLineStart(line + 1)) lineEndHorizontal(l, line, at, primary)
+        else if (primary) l.getPrimaryHorizontal(at) else l.getSecondaryHorizontal(at)
+    }
+    /** LayoutHelper.getHorizontalPosition with `upstream`: [offset] as the end of [line]. */
+    private fun lineEndHorizontal(l: android.text.Layout, line: Int, offset: Int, primary: Boolean): Float {
+        val start = l.getLineStart(line)
+        var end = offset
+        while (end > start && isLineEndSpace(l.text[end - 1])) end--
+        val rtlParagraph = l.getParagraphDirection(line) == android.text.Layout.DIR_RIGHT_TO_LEFT
+        val paragraphStart = android.text.TextUtils.lastIndexOf(l.text, '\n', start - 1) + 1
+        val newline = android.text.TextUtils.indexOf(l.text, '\n', start)
+        val chars = CharArray((if (newline < 0) l.text.length else newline + 1) - paragraphStart)
+        android.text.TextUtils.getChars(l.text, paragraphStart, paragraphStart + chars.size, chars, 0)
+        val bidi = if (end > start && java.text.Bidi.requiresBidi(chars, 0, chars.size)) java.text.Bidi(chars, 0, null, 0, chars.size,
+            if (rtlParagraph) java.text.Bidi.DIRECTION_RIGHT_TO_LEFT else java.text.Bidi.DIRECTION_LEFT_TO_RIGHT).createLineBidi(start - paragraphStart, end - paragraphStart) else null
+        if (bidi == null || bidi.runCount == 1) {
+            val rtlRun = l.isRtlCharAt(start)
+            val startsLeft = if (primary || rtlParagraph == rtlRun) !rtlParagraph else rtlParagraph
+            return if (startsLeft) l.getLineRight(line) else l.getLineLeft(line)
+        }
+        val runs = Array(bidi.runCount) { Triple(start + bidi.getRunStart(it), start + bidi.getRunLimit(it), bidi.getRunLevel(it) % 2 == 1) }
+        val levels = ByteArray(bidi.runCount) { bidi.getRunLevel(it).toByte() }
+        java.text.Bidi.reorderVisually(levels, 0, runs, 0, runs.size)
+        val index = runs.indexOfFirst { it.second == end }
+        if (index < 0) return l.getPrimaryHorizontal(offset)
+        val wantsLeft = if (primary || rtlParagraph == runs[index].third) rtlParagraph else !rtlParagraph
+        return when {
+            index == 0 && wantsLeft -> l.getLineLeft(line)
+            index == runs.lastIndex && !wantsLeft -> l.getLineRight(line)
+            else -> l.getPrimaryHorizontal(runs[if (wantsLeft) index - 1 else index + 1].second)
+        }
+    }
+    private fun isLineEndSpace(c: Char) = c == ' ' || c == '\n' || c == '\u1680' || c in '\u2000'..'\u200A' && c != '\u2007' || c == '\u205F' || c == '\u3000'
 
     // Swift's ImageBitmap; these come from any thread.
     private var app: Context? = null
@@ -446,7 +510,7 @@ object Bridge {
             var i = HEADER
             while (i < size) {
                 out.add(i)
-                i += 3 + when (get(i)) { 1, 10 -> 2; 2, 6 -> 1; 3, 9 -> 4; 4, 5, 8 -> 1 + get(i + 3); else -> 5 }
+                i += 3 + when (get(i)) { 1, 10 -> 2; 2, 6 -> 1; 3 -> 4; 4, 5, 8, 9 -> 1 + get(i + 3); else -> 5 }
             }
             out.toIntArray()
         }
@@ -470,6 +534,15 @@ object Bridge {
                 5 -> p.textLocales = android.os.LocaleList.forLanguageTags(e.string(r + 3))
                 10 -> { p.textScaleX *= e.float(r + 3); p.textSkewX += e.float(r + 4) }
             }
+        }
+    }
+    /** A DrawStyleSpan's path effect (AndroidPathEffect.android.kt), from [at], which is left after it. */
+    private fun spanEffect(e: Extra, at: IntArray): android.graphics.PathEffect {
+        val i = at[0]
+        return when (e[i]) {
+            1 -> { val n = e[i + 1]; at[0] = i + 3 + n; android.graphics.DashPathEffect(FloatArray(n) { e.float(i + 3 + it) }, e.float(i + 2)) }
+            2 -> { at[0] = i + 2; android.graphics.CornerPathEffect(e.float(i + 1)) }
+            else -> { at[0] = i + 1; val outer = spanEffect(e, at); android.graphics.ComposePathEffect(outer, spanEffect(e, at)) }
         }
     }
     /** Same span classes as Compose: nine words for each span, and droidExtra's records. */
@@ -499,9 +572,10 @@ object Bridge {
                 8 -> {
                     val n = e[r + 8]
                     set(ShaderBrushSpan(e[r + 4], e[r + 5], e.float(r + 6), FloatArray(4) { e.float(r + 9 + it) },
-                        IntArray(n) { e[r + 13 + it] }, FloatArray(n) { e.float(r + 13 + n + it) }), a, b)
+                        IntArray(n) { e[r + 13 + it] }, FloatArray(n) { e.float(r + 13 + n + it) },
+                        if (e[r + 4] == 3) AndroidImageBitmaps[e[r + 13]] else null), a, b)
                 }
-                9 -> set(DrawStyleSpan(e.float(r + 3), e[r + 4], e[r + 5], e.float(r + 6)), a, b)
+                9 -> set(DrawStyleSpan(e.float(r + 4), e[r + 5], e[r + 6], e.float(r + 7), if (e[r + 3] > 4) spanEffect(e, intArrayOf(r + 8)) else null), a, b)
                 10 -> { set(ScaleXSpan(e.float(r + 3)), a, b); set(SkewXSpan(e.float(r + 4)), a, b) }
                 7 -> set(PlaceholderSpan(if (e[r + 4] != 0) e.float(r + 3) else sp(e.float(r + 3)), e[r + 4] != 0,
                     if (e[r + 6] != 0) e.float(r + 5) else sp(e.float(r + 5)), e[r + 6] != 0, e[r + 7]), a, b)

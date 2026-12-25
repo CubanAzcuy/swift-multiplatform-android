@@ -29,13 +29,23 @@ import android.text.style.UpdateAppearance
  * pixels, where an infinite one stands for the paragraph's far edge (minus infinity: its middle), and a radial's to x is its radius.
  */
 internal class ShaderBrushSpan(private val kind: Int, private val tile: Int, private val alpha: Float, private val places: FloatArray,
-                               private val colors: IntArray, private val stops: FloatArray) : CharacterStyle(), UpdateAppearance {
+                               private val colors: IntArray, private val stops: FloatArray,
+                               private val image: android.graphics.Bitmap? = null) : CharacterStyle(), UpdateAppearance {
     private var shader: Shader? = null
 
     fun setSize(width: Float, height: Float) {
         if (width <= 0f || height <= 0f) return
         fun x(v: Float) = if (v.isInfinite()) width else v
         fun y(v: Float) = if (v.isInfinite()) height else v
+        // An image brush tiles the picture itself, from where it starts.
+        if (kind == 3) {
+            val bitmap = image ?: return
+            fun tiles(t: Int) = when (t) { 1 -> Shader.TileMode.REPEAT; 2 -> Shader.TileMode.MIRROR; 3 -> if (android.os.Build.VERSION.SDK_INT >= 31) Shader.TileMode.DECAL else Shader.TileMode.CLAMP; else -> Shader.TileMode.CLAMP }
+            shader = android.graphics.BitmapShader(bitmap, tiles(tile and 0xff), tiles(tile shr 8)).apply {
+                setLocalMatrix(android.graphics.Matrix().apply { setScale(places[2], places[2]); postTranslate(places[0], places[1]) })
+            }
+            return
+        }
         var fx = places[0]; var fy = places[1]
         if (fx == Float.NEGATIVE_INFINITY) { fx = width / 2; fy = height / 2 } else { fx = x(fx); fy = y(fy) }
         val mode = Shader.TileMode.entries[tile and 0xff]
