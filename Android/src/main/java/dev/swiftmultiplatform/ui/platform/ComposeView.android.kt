@@ -22,6 +22,7 @@ import kotlin.math.roundToInt
 import dev.swiftmultiplatform.foundation.text.selection.AndroidTextFieldOverlays
 import dev.swiftmultiplatform.ui.graphics.AndroidImageBitmaps
 import dev.swiftmultiplatform.ui.autofill.AndroidAutofillManager
+import dev.swiftmultiplatform.ui.platform.AndroidTextToolbar
 import dev.swiftmultiplatform.ui.window.PopupLayout
 import dev.swiftmultiplatform.ui.window.PopupLayouts
 
@@ -1140,6 +1141,8 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
             20 -> try { playSoundEffect(android.view.SoundEffectConstants.CLICK) } catch (_: android.os.DeadObjectException) {}
             // TimePicker.android.kt's TimeInputErrorHandlerImpl.
             31 -> context.getSystemService(android.media.AudioManager::class.java).playSoundEffect(android.media.AudioManager.FX_KEYPRESS_INVALID, 0.5f)
+            // AndroidTextToolbar.android.swift: the place is in this view; a popup's window has its own coordinates.
+            60 -> textToolbar.show(inputView, a, b - inputOrigin.first, c - inputOrigin.second, d)
             // RectListNode.swift: the system's own list, without what others have put there.
             21 -> if (Build.VERSION.SDK_INT >= 29) systemGestureExclusionRects = systemGestureExclusionRects + Rect(a, b, c, d)
             22 -> if (Build.VERSION.SDK_INT >= 29) systemGestureExclusionRects = systemGestureExclusionRects - Rect(a, b, c, d)
@@ -1157,6 +1160,7 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
             19 -> if (Build.VERSION.SDK_INT >= 35) setContentSensitivity(if (a != 0) CONTENT_SENSITIVITY_SENSITIVE else CONTENT_SENSITIVITY_NOT_SENSITIVE)
         }
     }
+    private val textToolbar = AndroidTextToolbar { item -> mine { Bridge.textToolbarAction(item) } }
     /** The connection whose keyboard watches the extracted text, and its token. */
     internal var extractedTextMonitor: Pair<StatelessInputConnection, Int>? = null
     private fun updateExtractedText() { extractedTextMonitor?.let { imm.updateExtractedText(inputView, it.second, it.first.extractedText()) } }
