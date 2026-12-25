@@ -83,6 +83,7 @@ internal class AndroidContentCaptureManager(private val view: ComposeView) {
         val here = HashSet<Int>()
         for ((n, parent) in nodes) here += n.id
         val gone = previous.keys.filter { it !in here }
+        var told = gone.isNotEmpty()
         for (id in gone) { s.notifyViewDisappeared(s.newAutofillId(view.autofillId, id.toLong())); previous.remove(id) }
         val timestamp = System.currentTimeMillis()
         val index = HashMap<Int, Int>()
@@ -91,13 +92,16 @@ internal class AndroidContentCaptureManager(private val view: ComposeView) {
             val text = n.text
             if (n.id !in previous) {
                 updateTranslationOnAppeared(n)
-                structure(s, n, parent, i, timestamp)?.let { s.notifyViewAppeared(it) }
+                structure(s, n, parent, i, timestamp)?.let { s.notifyViewAppeared(it); told = true }
             } else if (previous[n.id] != text && text != null) {
-                s.notifyViewTextChanged(s.newAutofillId(view.autofillId, n.id.toLong()), text)
+                s.notifyViewTextChanged(s.newAutofillId(view.autofillId, n.id.toLong()), text); told = true
             }
             previous[n.id] = text
         }
+        if (told) flush(s)
     }
+    /** ContentCaptureSessionCompat.flush: the batch is complete, said by a view that can't be there going away. */
+    private fun flush(s: ContentCaptureSession) = s.notifyViewsDisappeared(view.autofillId, longArrayOf(Long.MIN_VALUE))
 
     private fun structure(s: ContentCaptureSession, n: Node, parent: Node?, index: Int, timestamp: Long): ViewStructure? {
         if (n.password) return null
