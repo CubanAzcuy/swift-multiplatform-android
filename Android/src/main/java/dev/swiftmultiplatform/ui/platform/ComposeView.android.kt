@@ -76,6 +76,7 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
         private val layers = SparseArray<Layer>()
     }
     val number = Bridge.nextViewNumber()
+    internal val imeControl by lazy { ImeInsetsControl(this) }
     /** The name the content was given in Swift (`ComposeApp.setContent("name")`); empty for the app's own. */
     private var screen = attrs?.let { a -> context.obtainStyledAttributes(a, dev.swiftmultiplatform.R.styleable.ComposeView).run { val s = getString(dev.swiftmultiplatform.R.styleable.ComposeView_screen); recycle(); s } } ?: ""
     /** Shows another of the app's screens, as AbstractComposeView's setContent. */
@@ -407,6 +408,10 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
     }
     /** The last dialog's window is gone. */
     internal fun insetsBack() { insetsListener.send(); requestApplyInsets() }
+
+    /** AbstractComposeView.consumeWindowInsets: whether the views under this one are told that the insets are used up. */
+    var consumeWindowInsets = false
+        set(value) { if (field != value) { field = value; insetsListener.setAnimationCallback(); requestApplyInsets() } }
 
     /** Under a dialog the bars' icons are light, as Compose's dialog window makes them. */
     private var iconsBefore = -1
