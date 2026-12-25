@@ -18,14 +18,13 @@
 // insets, lifecycle and saved state; the tree itself is in Swift.
 package dev.swiftmultiplatform
 
-import androidx.customview.poolingcontainer.addPoolingContainerListener
-import androidx.customview.poolingcontainer.isWithinPoolingContainer
 import kotlin.math.roundToInt
 import dev.swiftmultiplatform.foundation.text.selection.AndroidTextFieldOverlays
 import dev.swiftmultiplatform.ui.graphics.AndroidImageBitmaps
 import dev.swiftmultiplatform.ui.autofill.AndroidAutofillManager
 
 import android.content.Context
+import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import dev.swiftmultiplatform.haze.Haze
 import dev.swiftmultiplatform.haze.HazeGlass
 import android.os.Build
@@ -84,6 +83,8 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
     }
     /** Ends the content here; it starts again at the next layout. */
     fun disposeComposition() = end()
+    /** Whether there is a composition, as AbstractComposeView.hasComposition. */
+    val hasComposition: Boolean get() = started
     val holders = SparseArray<ViewHolder>()
     internal val natives = NativeViews(context)
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.DITHER_FLAG or Paint.FILTER_BITMAP_FLAG)
@@ -103,8 +104,12 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
 
     init {
         setWillNotDraw(false); clipChildren = false; addView(natives); Bridge.logIfDebuggable(context); importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_YES
-        // ViewCompositionStrategy's default: a pooling container, a RecyclerView for one, ends the content when it lets the view go.
-        addPoolingContainerListener { end() }
+    }
+    private var disposeStrategy: () -> Unit = dev.swiftmultiplatform.ui.platform.ViewCompositionStrategy.Default.installFor(this)
+    /** When the content ends, as AbstractComposeView's: by default when the view leaves its window or its pooling container. */
+    fun setViewCompositionStrategy(strategy: dev.swiftmultiplatform.ui.platform.ViewCompositionStrategy) {
+        disposeStrategy()
+        disposeStrategy = strategy.installFor(this)
     }
 
     internal val nestedScrollInterop by lazy { dev.swiftmultiplatform.ui.platform.NestedScrollInteropConnection(this) }
@@ -133,18 +138,19 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
     internal inline fun <T> mine(block: () -> T): T = Bridge.on(this, block)
     override fun dispatchHoverEvent(e: MotionEvent): Boolean = mine {
         if (accessibility.dispatchHoverEvent(e)) return@mine true
-        if (started && e.getToolType(0) == MotionEvent.TOOL_TYPE_MOUSE) {
+        val tool = e.getToolType(0)
+        if (started && (tool == MotionEvent.TOOL_TYPE_MOUSE || tool == MotionEvent.TOOL_TYPE_STYLUS || tool == MotionEvent.TOOL_TYPE_ERASER)) {
             val exit = e.actionMasked == MotionEvent.ACTION_HOVER_EXIT
-            motionEventAdapter.hover = android.graphics.PointF(e.x, e.y)
+            if (tool == MotionEvent.TOOL_TYPE_MOUSE) motionEventAdapter.hover = android.graphics.PointF(e.x, e.y)
             // AndroidComposeView: Android sends an exit right before a press too. It waits, and a press that follows drops it.
             if (exit && e.x >= 0 && e.x <= width && e.y >= 0 && e.y <= height) {
-                if (e.buttonState == 0) { hoverExit?.let(::removeCallbacks); hoverExit = hoverGone(e.x, e.y).also { postDelayed(it, 8) } }
-            } else { sendHoverExit(); Bridge.mouse(if (exit) 2 else 1, e.x, e.y, 0f, 0f, 0f, 0f) }
+                if (e.buttonState == 0) { hoverExit?.let(::removeCallbacks); hoverExit = hoverGone(e.x, e.y, tool).also { postDelayed(it, 8) } }
+            } else { sendHoverExit(); Bridge.mouse(if (exit) 2 else 1, e.x, e.y, tool.toFloat(), 0f, 0f, 0f) }
         }
         super.dispatchHoverEvent(e)
     }
     private var hoverExit: Runnable? = null
-    private fun hoverGone(x: Float, y: Float) = Runnable { hoverExit = null; if (started) mine { Bridge.mouse(2, x, y, 0f, 0f, 0f, 0f) } }
+    private fun hoverGone(x: Float, y: Float, tool: Int) = Runnable { hoverExit = null; if (started) mine { Bridge.mouse(2, x, y, tool.toFloat(), 0f, 0f, 0f) } }
     /** Sends an exit that still waits, at once. */
     private fun sendHoverExit() { hoverExit?.let { removeCallbacks(it); it.run() } }
     override fun onGenericMotionEvent(e: MotionEvent): Boolean = mine {
@@ -186,7 +192,12 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
         b.asIntBuffer().apply { limit(n) }
     }
 
-    fun host(id: Int, v: View) { val h = ViewHolder(context, v, this, id); h.layoutDirection = layoutDirection; holders.put(id, h); natives.addView(h); h.requestApplyInsets() }
+    fun host(id: Int, v: View, lifecycle: Int = -1, savedState: androidx.savedstate.SavedStateRegistryOwner? = null) {
+        val h = ViewHolder(context, v, this, id); h.layoutDirection = layoutDirection; holders.put(id, h)
+        if (lifecycle >= 0) h.lifecycle(lifecycle)
+        savedState?.let { h.setViewTreeSavedStateRegistryOwner(it) }
+        natives.addView(h); h.requestApplyInsets()
+    }
     fun unhost(id: Int) { val h = holders[id] ?: return; if (h.hasFocus()) h.clearFocus(); holders.remove(id); h.removeAllViews(); natives.removeView(h) }
     /** The touch that Swift is being told about. */
     private var touching: MotionEvent? = null
@@ -209,30 +220,84 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
     /** A field of this view gives up the focus when another view takes it. */
     override fun onFocusChanged(gain: Boolean, direction: Int, previous: Rect?) {
         super.onFocusChanged(gain, direction, previous)
-        if (!gain && started && !hasFocus()) mine { if (Bridge.hasField()) Bridge.clearFocus() }
+        if (!gain && started && !hasFocus()) mine { Bridge.clearFocus() }
+        // AndroidComposeView.requestFocus: a direction key that brings the focus here gives it to what is first on that side.
+        else if (gain && started && !focusingSelf && !isInTouchMode) mine {
+            Bridge.enterFocus(direction, previous != null, previous?.left ?: 0, previous?.top ?: 0, previous?.right ?: 0, previous?.bottom ?: 0)
+        }
+    }
+    /** Set while the view asks for the focus itself: no direction key brought it. */
+    private var focusingSelf = false
+    /** True if the view has the focus itself afterwards. */
+    internal fun takeFocus(): Boolean { focusingSelf = true; try { return requestFocus() } finally { focusingSelf = false } }
+    /** AndroidComposeView's findNextNonChildView: the next view in [direction] that isn't in this one. */
+    internal fun leave(direction: Int): Boolean {
+        val root = rootView as ViewGroup
+        var next: View? = this
+        while (next != null) {
+            next = android.view.FocusFinder.getInstance().findNextFocus(root, next, direction)
+            if (next === this) return false
+            if (next != null && !contains(next)) return next.requestFocus(direction)
+        }
+        return false
+    }
+    private fun contains(v: View) = generateSequence(v.parent) { it.parent }.any { it === this }
+    /** From an embedded view the search goes on in the content, whose targets Android doesn't see. */
+    override fun focusSearch(focused: View?, direction: Int): View? {
+        if (!started || focused == null || focused === this) return super.focusSearch(focused, direction)
+        val holder = (0 until holders.size()).map { holders.valueAt(it) }.firstOrNull { h -> generateSequence(focused.parent) { it.parent }.any { it === h } }
+            ?: return super.focusSearch(focused, direction)
+        // Within the view first.
+        android.view.FocusFinder.getInstance().findNextFocus(holder, focused, direction)?.takeIf { it !== focused }?.let { return it }
+        if (mine { Bridge.moveFocusFromView(direction) }) return findFocus() ?: this
+        return super.focusSearch(focused, direction)
     }
     fun swiftWantsFrame() { if (!wanted) { wanted = true; if (!holding) frames.schedule() } }
     private val frames = AndroidUiFrameClock(this) { if (started && lifecycle >= 2 && isAttachedToWindow && wanted && !holding) mine { runFrame() } }
 
-    override fun onMeasure(ws: Int, hs: Int) { setMeasuredDimension(MeasureSpec.getSize(ws), MeasureSpec.getSize(hs)); natives.measure(ws, hs) }
+    /** Some side is measured by the content: Swift keeps the constraints, and asks for a new layout when the size changes. */
+    private var wraps = false
+    /** AndroidComposeView.onMeasure: a side that isn't EXACTLY takes the content's size. */
+    override fun onMeasure(ws: Int, hs: Int) {
+        val wm = MeasureSpec.getMode(ws); val hm = MeasureSpec.getMode(hs)
+        var w = MeasureSpec.getSize(ws); var h = MeasureSpec.getSize(hs)
+        val exact = wm == MeasureSpec.EXACTLY && hm == MeasureSpec.EXACTLY
+        // To measure the content it has to be there. Until the view has its size, an open side counts as the screen's.
+        if (!exact && !started && isAttachedToWindow) {
+            val m = resources.displayMetrics
+            start(if (wm == MeasureSpec.UNSPECIFIED || w <= 0) m.widthPixels else w, if (hm == MeasureSpec.UNSPECIFIED || h <= 0) m.heightPixels else h)
+        }
+        if (started && (!exact || wraps)) {
+            wraps = !exact
+            val size = mine { Bridge.measure(if (wm == MeasureSpec.EXACTLY) w else 0, if (wm == MeasureSpec.UNSPECIFIED) -1 else w,
+                if (hm == MeasureSpec.EXACTLY) h else 0, if (hm == MeasureSpec.UNSPECIFIED) -1 else h) }
+            w = (size shr 32).toInt(); h = size.toInt()
+        }
+        setMeasuredDimension(w, h)
+        natives.measure(MeasureSpec.makeMeasureSpec(w, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(h, MeasureSpec.EXACTLY))
+    }
     override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
         natives.layout(0, 0, r - l, b - t)
         if (r <= l || b <= t) return
-        if (!started) {
-            started = true; Bridge.started(this)
-            mine {
-                writeWindow(r - l, b - t); val tree = treeState.restore()
-                val models = ViewModelNumber.of(this@ComposeView) ?: activity?.let { ActivityStores.of(it) } ?: 0
-                Bridge.start(number, screen, models, Bridge.text, savedState ?: tree); savedState = null
-                Bridge.lifecycle(lifecycle); insetsListener.send(); updatePosition(true)
-                contentCapture?.setStarted(lifecycle >= 2)
-            }
-            wanted = true; holdUntilCommitted(); invalidate()
-        } else if (changed) sendWindow(r - l, b - t)
+        if (!started) start(r - l, b - t) else if (changed || windowSize != (r - l to b - t)) sendWindow(r - l, b - t)
+    }
+    /** The size Swift was last told. */
+    private var windowSize = 0 to 0
+    private fun start(w: Int, h: Int) {
+        started = true; Bridge.started(this)
+        mine {
+            writeWindow(w, h); val tree = treeState.restore()
+            val models = ViewModelNumber.of(this@ComposeView) ?: activity?.let { ActivityStores.of(it) } ?: 0
+            Bridge.start(number, screen, models, Bridge.text, savedState ?: tree); savedState = null
+            Bridge.lifecycle(lifecycle); insetsListener.send(); updatePosition(true)
+            contentCapture?.setStarted(lifecycle >= 2)
+        }
+        wanted = true; holdUntilCommitted(); invalidate()
     }
 
     // The window: size and settings, insets, lifecycle, saved state, Back.
     private fun writeWindow(w: Int, h: Int) {
+        windowSize = w to h
         val c = resources.configuration; val m = accessibility.manager
         var f = 0
         if (c.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK == android.content.res.Configuration.UI_MODE_NIGHT_YES) f = f or 1
@@ -363,7 +428,8 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
     /** 1 made, 2 started, 3 resumed. Outside an activity the content is always resumed. */
     private var lifecycle = if (activity == null) 3 else 1
         set(v) { field = v; if (started) { mine { Bridge.lifecycle(v) }; contentCapture?.setStarted(v >= 2) } }
-    private val treeLifecycle = ViewTreeLifecycle(this) { lifecycle = it }
+    // WrappedComposition: the owner's ON_DESTROY ends the content, whatever the strategy.
+    private val treeLifecycle = ViewTreeLifecycle(this, { end() }) { lifecycle = it }
     private val treeState = ViewTreeSavedState(this) { if (started) mine { Bridge.save() } else savedState }
     private val trimmed = ComposeViewContextCallback { if (started) mine { Bridge.trimMemory() } }
     private val watch = object : android.app.Application.ActivityLifecycleCallbacks {
@@ -454,7 +520,7 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
         treeLifecycle.attach(activity); context.registerComponentCallbacks(trimmed)
         viewTreeObserver.addOnGlobalLayoutListener(layoutWatch); viewTreeObserver.addOnScrollChangedListener(scrollWatch)
         activity?.let { folds.start(it) }
-        if (rootView.findFocus() == null) requestFocus()       // the first view in the window; a second one doesn't take it away
+        if (rootView.findFocus() == null) takeFocus()          // the first view in the window; a second one doesn't take it away
         if (hasWindowFocus() && lifecycle < 3) lifecycle = 3
         if (!started) requestLayout()
         sendWindow(); invalidate()
@@ -609,7 +675,7 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
                     if (even) l.outline.setRoundRect(ol, ot, ol + ww, ot + hh, r) else {
                         own = if (r.isNaN()) free!! else corners(ww.toFloat(), hh.toFloat(), i + 16)
                         if (ol != 0 || ot != 0) own = Path().also { own!!.offset(ol.toFloat(), ot.toFloat(), it) }
-                        if (Build.VERSION.SDK_INT >= 30) l.outline.setPath(own) else if (own.isConvex) l.outline.setConvexPath(own) else l.outline.setEmpty()
+                        if (Build.VERSION.SDK_INT >= 30) l.outline.setPath(own) else if (Build.VERSION.SDK_INT > 28 || own.isConvex) l.outline.setConvexPath(own) else l.outline.setEmpty()
                     }
                     l.outline.alpha = 1f; n.setOutline(l.outline)
                     n.ambientShadowColor = w.get(i + 20); n.spotShadowColor = w.get(i + 21)
@@ -935,12 +1001,11 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
         context.contentResolver.unregisterContentObserver(showPassword)
         treeLifecycle.detach(); context.unregisterComponentCallbacks(trimmed)
         viewTreeObserver.removeOnGlobalLayoutListener(layoutWatch); viewTreeObserver.removeOnScrollChangedListener(scrollWatch)
-        if (!isWithinPoolingContainer) end()
     }
     private fun end() {
         if (!started) return
         contentCapture?.setStarted(false)
-        mine { savedState = Bridge.save(); started = false; Bridge.stop() }
+        mine { savedState = Bridge.save(); started = false; wraps = false; Bridge.stop() }
         treeState.dispose()
         Bridge.stopped(this)
         for (k in layers.size() - 1 downTo 0) if (layers.valueAt(k).owner === this) { layers.valueAt(k).node.discardDisplayList(); layers.removeAt(k) }
@@ -986,12 +1051,14 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
             18 -> keepScreenOn = a != 0
             20 -> try { playSoundEffect(android.view.SoundEffectConstants.CLICK) } catch (_: android.os.DeadObjectException) {}
             // TimePicker.android.kt's TimeInputErrorHandlerImpl.
-            29 -> context.getSystemService(android.media.AudioManager::class.java).playSoundEffect(android.media.AudioManager.FX_KEYPRESS_INVALID, 0.5f)
+            31 -> context.getSystemService(android.media.AudioManager::class.java).playSoundEffect(android.media.AudioManager.FX_KEYPRESS_INVALID, 0.5f)
             // RectListNode.swift: the system's own list, without what others have put there.
             21 -> if (Build.VERSION.SDK_INT >= 29) systemGestureExclusionRects = systemGestureExclusionRects + Rect(a, b, c, d)
             22 -> if (Build.VERSION.SDK_INT >= 29) systemGestureExclusionRects = systemGestureExclusionRects - Rect(a, b, c, d)
             23 -> if (Build.VERSION.SDK_INT >= 33) preferKeepClearRects = preferKeepClearRects + Rect(a, b, c, d)
             24 -> if (Build.VERSION.SDK_INT >= 33) preferKeepClearRects = preferKeepClearRects - Rect(a, b, c, d)
+            29 -> requestLayout()
+            30 -> if (!hasFocus()) takeFocus()
             // SecureFlagPolicy.swift. A window that the app made secure itself stays so.
             25 -> activity?.window?.let { w ->
                 val flag = android.view.WindowManager.LayoutParams.FLAG_SECURE
@@ -1025,7 +1092,7 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
     override fun canScrollVertically(direction: Int) = !downX.isNaN() && mine { accessibility.canScroll(true, direction, downX, downY) }
     override fun onTouchEvent(e: MotionEvent): Boolean {
         if (e.actionMasked == MotionEvent.ACTION_DOWN) { downX = e.x; downY = e.y }
-        hoverExit?.let { if (e.actionMasked != MotionEvent.ACTION_DOWN || e.getToolType(0) != MotionEvent.TOOL_TYPE_MOUSE) sendHoverExit() else { removeCallbacks(it); hoverExit = null } }
+        hoverExit?.let { if (e.actionMasked != MotionEvent.ACTION_DOWN || e.getToolType(0) == MotionEvent.TOOL_TYPE_FINGER) sendHoverExit() else { removeCallbacks(it); hoverExit = null } }
         touching = e
         // AndroidComposeView.dispatchTouchEvent: a parent view may not take over what moves here, and a touch that nothing here
         // listens to is for the views behind.

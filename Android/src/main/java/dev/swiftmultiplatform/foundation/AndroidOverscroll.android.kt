@@ -53,6 +53,7 @@ internal object OverscrollEffects {
             6 -> e.effects[side]?.onReleaseWithOppositeDelta(a)
             7 -> e.onInvalidate?.invoke()
             8 -> return e.getOrCreate(side).absorbToRelaxIfNeeded(a, b, context.resources.displayMetrics.density)
+            9 -> e.color = (a.toInt() shl 16) or b.toInt()
         }
         return 0f
     }
@@ -65,6 +66,8 @@ internal class EdgeEffects(private val context: Context) {
      * back by one of the opposite edge in the next frame.
      */
     private val negations = arrayOfNulls<EdgeEffect>(4)
+    /** The glow's, before Android 12. Told before the first edge is made. */
+    var color = 0xff666666.toInt()
     /** Where the finger is along each edge, as last pulled. */
     val across = FloatArray(4) { 0.5f }
     /** Asks for the layer to be drawn again. */
@@ -75,7 +78,7 @@ internal class EdgeEffects(private val context: Context) {
 
     fun getOrCreate(side: Int) = effects[side] ?: create(side).also { effects[side] = it }
     private fun create(side: Int) = EdgeEffectCompat.create(context).apply {
-        color = 0xff666666.toInt()
+        color = this@EdgeEffects.color
         size(this, side)
     }
     private fun size(e: EdgeEffect, side: Int) {

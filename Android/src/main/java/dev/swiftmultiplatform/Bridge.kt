@@ -9,6 +9,7 @@ import dev.swiftmultiplatform.foundation.text.selection.AndroidTextFieldOverlays
 import dev.swiftmultiplatform.ui.graphics.AndroidImageBitmaps
 
 import android.content.Context
+import androidx.savedstate.findViewTreeSavedStateRegistryOwner
 import android.os.Build
 import android.graphics.*
 import android.text.BoringLayout
@@ -73,6 +74,12 @@ object Bridge {
         try { return block() } finally { if (was !== v && was != null && was.started) select(was) }
     }
     internal fun started(v: ComposeView) { views.put(v.number, v) }
+    /** LocalContext, LocalSavedStateRegistryOwner and LocalWindow of view [number]. */
+    @JvmStatic fun viewContext(number: Int): Context? = views[number]?.context
+    @JvmStatic fun savedStateRegistryOwner(number: Int): Any? = views[number]?.let { it.findViewTreeSavedStateRegistryOwner() ?: it.context as? androidx.savedstate.SavedStateRegistryOwner }
+    @JvmStatic fun viewWindow(number: Int): android.view.Window? = views[number]?.context?.let { c ->
+        generateSequence(c) { (it as? android.content.ContextWrapper)?.baseContext }.filterIsInstance<android.app.Activity>().firstOrNull()?.window
+    }
     internal fun stopped(v: ComposeView) { views.remove(v.number); if (host === v) select(null) }
     /** Swift's way to reach a view that isn't the current one; returns the one before. */
     @JvmStatic fun selectView(number: Int): Int { val was = host?.number ?: 0; select(views[number]); return was }
@@ -92,6 +99,12 @@ object Bridge {
     @JvmStatic external fun stop()
     @JvmStatic external fun save(): ByteArray?
     @JvmStatic external fun update()
+    /** The view got the focus by a direction key: what was focused before is at [l], [t], [r], [b] of it, if [hasRect]. */
+    @JvmStatic external fun enterFocus(direction: Int, hasRect: Boolean, l: Int, t: Int, r: Int, b: Int)
+    /** Focus search from an embedded view; true if something in the content took the focus. */
+    @JvmStatic external fun moveFocusFromView(direction: Int): Boolean
+    /** AndroidComposeView.onMeasure's constraints in pixels (-1: no bound); the root's size, width in the high half. */
+    @JvmStatic external fun measure(minWidth: Int, maxWidth: Int, minHeight: Int, maxHeight: Int): Long
     /** Reads what [writeWords] left: InsetsListener's numbers. */
     @JvmStatic external fun insets()
     fun writeWords(v: IntArray) { for (i in v.indices) words.put(i, v[i]) }
@@ -339,13 +352,22 @@ object Bridge {
         }
         return null
     }
-    @JvmStatic fun addView(id: Int, v: View) { host?.host(id, v) }
+    @JvmStatic fun addView(id: Int, v: View) { host?.host(id, v, nextLifecycle, nextSavedStateOwner); nextLifecycle = -1; nextSavedStateOwner = null }
+    // For the view that [addView] adds next: the owners of its place in the content, which it has to find while it is attached.
+    private var nextLifecycle = -1
+    private var nextSavedStateOwner: androidx.savedstate.SavedStateRegistryOwner? = null
+    @JvmStatic fun nextViewLifecycle(state: Int) { nextLifecycle = state }
+    @JvmStatic fun nextViewSavedStateOwner(owner: Any?) { nextSavedStateOwner = owner as? androidx.savedstate.SavedStateRegistryOwner }
     @JvmStatic fun removeView(id: Int) { host?.unhost(id) }
     @JvmStatic fun measureView(id: Int, minW: Int, maxW: Int, minH: Int, maxH: Int): Long = host?.holders?.get(id)?.measureFor(minW, maxW, minH, maxH) ?: 0
     @JvmStatic fun touchView(id: Int, cancel: Boolean): Boolean = host?.touchView(id, cancel) ?: false
     @JvmStatic fun viewHasFocusable(id: Int): Boolean = host?.holders?.get(id)?.view?.hasFocusable() ?: false
-    @JvmStatic fun viewRequestFocus(id: Int, direction: Int): Boolean = host?.holders?.get(id)?.requestInteropFocus(direction) ?: false
-    @JvmStatic fun viewClearFocus(id: Int) { val v = host?.holders?.get(id)?.view ?: return; if (v.hasFocus() || v.isFocused) v.clearFocus() }
+    @JvmStatic fun viewRequestFocus(id: Int, direction: Int, hasRect: Boolean, l: Int, t: Int, r: Int, b: Int): Boolean =
+        host?.holders?.get(id)?.requestInteropFocus(direction, if (hasRect) android.graphics.Rect(l, t, r, b) else null) ?: false
+    /** The ComposeView takes the focus from the embedded view; cleared, it could go to any view of the window. */
+    @JvmStatic fun viewClearFocus(id: Int) { val h = host ?: return; val v = h.holders.get(id)?.view ?: return; if ((v.hasFocus() || v.isFocused) && !h.takeFocus()) v.clearFocus() }
+    /** Tab past the content's end: the next view outside [number] takes the focus. */
+    @JvmStatic fun leaveView(number: Int, direction: Int): Boolean = views[number]?.leave(direction) ?: false
     @JvmStatic fun viewLifecycle(id: Int, state: Int) { host?.holders?.get(id)?.lifecycle(state) }
     /** isComposeRootInScrollableContainer: a press waits before it shows. */
     @JvmStatic fun delaysPressedState(): Boolean = generateSequence(host?.parent) { it.parent }.any { (it as? android.view.ViewGroup)?.shouldDelayChildPressedState() == true }
