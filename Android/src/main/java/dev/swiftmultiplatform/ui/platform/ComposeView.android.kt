@@ -850,10 +850,13 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
         if (e.keyCode == KeyEvent.KEYCODE_BACK && e.action == KeyEvent.ACTION_UP && goBack()) return true
         return super.dispatchKeyEvent(e)
     }
-    override fun onCheckIsTextEditor() = mine { Bridge.hasField() }
+    override fun onCheckIsTextEditor() = mine { Bridge.hasInput() }
     override fun onCreateInputConnection(info: EditorInfo): InputConnection? = mine {
-        if (!Bridge.hasField()) return@mine null
+        if (!Bridge.hasInput()) return@mine null
         info.update(Bridge.imeText(), Bridge.imeState(), Bridge.editorStrings())
+        Bridge.requestConnection(info)
+        // An app's own editor has no text before its connection is made.
+        if (!Bridge.hasField() && Build.VERSION.SDK_INT >= 30) info.setInitialSurroundingText(Bridge.imeText())
         extractedTextMonitor = null; cursorAnchor.stop()
         StatelessInputConnection(this)
     }
@@ -861,7 +864,7 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
     fun ime(what: Int, a: Int, b: Int, c: Int, d: Int): Unit = mine {
         when (what) {
             0 -> { if (!isFocused) requestFocus(); imm.restartInput(this) }
-            1 -> { imm.hideSoftInputFromWindow(windowToken, 0); if (!Bridge.hasField()) imm.restartInput(this) }
+            1 -> { imm.hideSoftInputFromWindow(windowToken, 0); if (!Bridge.hasInput()) imm.restartInput(this) }
             2 -> { imm.updateSelection(this, a, b, c, d); updateExtractedText() }
             26 -> updateExtractedText()
             27 -> if (Build.VERSION.SDK_INT >= 34) imm.prepareStylusHandwritingDelegation(this)

@@ -166,6 +166,17 @@ object Bridge {
     /** EditorInfo's private options, hint locales and whether content is taken. */
     fun editorStrings(): List<String> = imeField(4)?.split('\u001F') ?: emptyList()
     fun hasField() = fieldId() != 0
+    /** Which text input session there is for the keyboard; 0 for none (no field, or an interceptor keeps the request). */
+    @JvmStatic external fun inputSession(): Int
+    fun hasInput() = inputSession() != 0
+    @JvmStatic private external fun createInputConnection(privateImeOptions: String): String?
+    /** The session's request has its say about [info] and makes the connection Swift answers the keyboard with. */
+    fun requestConnection(info: android.view.inputmethod.EditorInfo) {
+        words.put(0, info.inputType); words.put(1, info.imeOptions); words.put(2, info.initialSelStart); words.put(3, info.initialSelEnd)
+        val options = createInputConnection(info.privateImeOptions ?: "") ?: return
+        info.inputType = words.get(0); info.imeOptions = words.get(1); info.initialSelStart = words.get(2); info.initialSelEnd = words.get(3)
+        info.privateImeOptions = options.ifEmpty { null }
+    }
     /** Which field has the focus; 0 for none. */
     @JvmStatic external fun fieldId(): Int
     @JvmStatic fun ime(what: Int, a: Int, b: Int, c: Int, d: Int) { host?.ime(what, a, b, c, d) }
