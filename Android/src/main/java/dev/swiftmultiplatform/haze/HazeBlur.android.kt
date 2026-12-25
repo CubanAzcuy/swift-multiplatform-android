@@ -7,6 +7,7 @@ package dev.swiftmultiplatform.haze
 
 import android.annotation.TargetApi
 import android.content.Context
+import dev.swiftmultiplatform.ui.graphics.AndroidImageBitmaps
 import android.graphics.*
 import android.graphics.RenderEffect.*
 import android.os.Build
@@ -126,6 +127,13 @@ internal class Haze(val id: Int) {
         /** A gradient as Swift writes it, from its command word at [i]. */
         fun gradient(c: IntArray, i: Int): Shader {
             fun g(k: Int) = Float.fromBits(c[k])
+            // A picture (a progressive blur's mask): tiles, none, its number, where it starts, the size of its pixel.
+            if (c[i + 1] == 3) {
+                val image = AndroidImageBitmaps[c[i + 4]] ?: return LinearGradient(0f, 0f, 1f, 0f, -1, -1, Shader.TileMode.CLAMP)
+                val shader = BitmapShader(image, tileMode(c[i + 2] and 255), tileMode(c[i + 2] shr 8))
+                shader.setLocalMatrix(Matrix().apply { setScale(g(i + 7), g(i + 7)); postTranslate(g(i + 5), g(i + 6)) })
+                return shader
+            }
             val n = c[i + 3]; val colors = IntArray(n) { c[i + 8 + it] }; val stops = FloatArray(n) { g(i + 8 + n + it) }
             val x = g(i + 4); val y = g(i + 5)
             return when (c[i + 1]) {
