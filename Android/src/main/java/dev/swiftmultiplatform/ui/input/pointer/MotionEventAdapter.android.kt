@@ -79,6 +79,8 @@ internal class MotionEventAdapter {
     /** Bits as [Bridge.touch] answers them. */
     fun send(e: MotionEvent): Int {
         trackpad(e)?.let { return it }
+        // AndroidComposeView.isBadMotionEvent: some devices send places that are no numbers.
+        for (i in 0 until e.pointerCount) if (!e.getX(i).isFinite() || !e.getY(i).isFinite()) return 0
         val action = when (e.actionMasked) {
             ACTION_DOWN, ACTION_POINTER_DOWN -> 0
             ACTION_UP, ACTION_POINTER_UP -> 1

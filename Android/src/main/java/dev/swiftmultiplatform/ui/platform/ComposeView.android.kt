@@ -332,11 +332,11 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
 
     // The window: size and settings, insets, lifecycle, saved state, Back.
     private fun writeWindow(w: Int, h: Int) {
-        windowSize = w to h; sentPadding = padding()
+        windowSize = w to h; sentPadding = padding(); sentDirection = layoutDirection
         val c = resources.configuration; val m = accessibility.manager
         var f = 0
         if (c.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK == android.content.res.Configuration.UI_MODE_NIGHT_YES) f = f or 1
-        if (c.layoutDirection == LAYOUT_DIRECTION_RTL) f = f or 2
+        if (layoutDirection == LAYOUT_DIRECTION_RTL) f = f or 2
         if (hasWindowFocus() || !isAttachedToWindow || windows.focused != null) f = f or 4
         if (m.isEnabled && m.isTouchExplorationEnabled) f = f or 8
         // AccessibilityServiceStateProvider.android.kt: Switch Access and Voice Access, told by name from Android 13 on.
@@ -396,6 +396,13 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
     private fun sendWindow(w: Int = width, h: Int = height) { if (started && w > 0 && h > 0) mine { writeWindow(w, h); Bridge.update() } }
     /** An accessibility service came or went: the window's words say which run. */
     internal fun accessibilityChanged() = sendWindow()
+    /** The View's direction, which a parent or android:layoutDirection may set, is the content's. */
+    private var sentDirection = -1
+    override fun onRtlPropertiesChanged(direction: Int) {
+        super.onRtlPropertiesChanged(direction)
+        // Null while the View's own constructor runs.
+        if (sentDirection != -1 && sentDirection != direction) sendWindow()
+    }
     override fun onConfigurationChanged(c: android.content.res.Configuration) {
         super.onConfigurationChanged(c); sendWindow()
         // enableEdgeToEdge's own listener puts the phone's theme back on a turn; what the app chose comes after it.
@@ -1160,6 +1167,7 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
             7 -> performHapticFeedback(feedbackConstantOrFallback(a))
             8 -> { wantsKeyboard = false; if (!otherEditorFocused()) imm.hideSoftInputFromWindow(inputView.windowToken, 0) }
             in 10..16, 61 -> autofillManager.call(what, a, b, c, d)
+            62 -> requestRectangleOnScreen(android.graphics.Rect(a, b, c, d), false)
             // Sent after a frame, when the field's input connection is there.
             17 -> if (Build.VERSION.SDK_INT >= 34) postOnAnimation { imm.startStylusHandwriting(inputView) }
             9 -> { darkBarIcons = a != 0; applyBarIcons() }
