@@ -22,6 +22,9 @@ import kotlin.math.roundToInt
 import dev.swiftmultiplatform.foundation.text.selection.AndroidTextFieldOverlays
 import dev.swiftmultiplatform.ui.graphics.AndroidImageBitmaps
 import dev.swiftmultiplatform.ui.autofill.AndroidAutofillManager
+import dev.swiftmultiplatform.ui.platform.AndroidTextToolbar
+import dev.swiftmultiplatform.ui.window.PopupLayout
+import dev.swiftmultiplatform.ui.window.PopupLayouts
 
 import android.content.Context
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
@@ -117,16 +120,24 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
     // Drag and drop: AndroidDragAndDropManager.android.swift.
     private val localDrag = Any()
     private var dropping: android.view.DragEvent? = null
+    /** Popups and dialogs in windows of their own, while the view does not fill its activity's window. */
+    private val windows = PopupLayouts(this)
+    /** Whether they get such windows. */
+    private var inWindows = false
+    /** The semantics nodes of what has windows of its own. */
+    internal val windowNodes: List<Int> get() = windows.semantics
+    private val area = IntArray(4)
     internal fun startDrag(shadow: Bitmap, clip: String, flags: Int): Boolean {
         val data = dev.swiftmultiplatform.ui.platform.ClipDatas.decode(clip) ?: return false
         return startDragAndDrop(data, dev.swiftmultiplatform.ui.draganddrop.ComposeDragShadowBuilder(shadow), localDrag, flags)
     }
     internal fun requestDragPermission() { dropping?.let { activity?.requestDragAndDropPermissions(it) } }
-    override fun onDragEvent(e: android.view.DragEvent): Boolean {
+    override fun onDragEvent(e: android.view.DragEvent): Boolean = drag(e, 0f, 0f)
+    internal fun drag(e: android.view.DragEvent, dx: Float, dy: Float): Boolean {
         if (!started) return false
         dropping = e.takeIf { it.action == android.view.DragEvent.ACTION_DROP }
         val clip = e.clipDescription?.let { dev.swiftmultiplatform.ui.platform.ClipDatas.encode(it, dropping?.clipData) }
-        return mine { Bridge.drag(e.action, e.x, e.y, clip, e.localState != null) }.also { dropping = null }
+        return mine { Bridge.drag(e.action, e.x + dx, e.y + dy, clip, e.localState != null) }.also { dropping = null }
     }
 
     internal val ripples = dev.swiftmultiplatform.material.ripple.Ripples(dev.swiftmultiplatform.material.ripple.RippleContainer(context).also { addView(it) })
@@ -138,6 +149,11 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
     internal inline fun <T> mine(block: () -> T): T = Bridge.on(this, block)
     override fun dispatchHoverEvent(e: MotionEvent): Boolean = mine {
         if (accessibility.dispatchHoverEvent(e)) return@mine true
+        hover(e)
+        super.dispatchHoverEvent(e)
+    }
+    /** A mouse or pen over the content; always false, for the windows' sake. */
+    internal fun hover(e: MotionEvent): Boolean {
         val tool = e.getToolType(0)
         if (started && (tool == MotionEvent.TOOL_TYPE_MOUSE || tool == MotionEvent.TOOL_TYPE_STYLUS || tool == MotionEvent.TOOL_TYPE_ERASER)) {
             val exit = e.actionMasked == MotionEvent.ACTION_HOVER_EXIT
@@ -147,7 +163,7 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
                 if (e.buttonState == 0) { hoverExit?.let(::removeCallbacks); hoverExit = hoverGone(e.x, e.y, tool).also { postDelayed(it, 8) } }
             } else { sendHoverExit(); Bridge.mouse(if (exit) 2 else 1, e.x, e.y, tool.toFloat(), 0f, 0f, 0f) }
         }
-        super.dispatchHoverEvent(e)
+        return false
     }
     private var hoverExit: Runnable? = null
     private fun hoverGone(x: Float, y: Float, tool: Int) = Runnable { hoverExit = null; if (started) mine { Bridge.mouse(2, x, y, tool.toFloat(), 0f, 0f, 0f) } }
@@ -179,7 +195,8 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
         val type = if (!started) 0 else when (val icon = Bridge.pointerIcon(e.getX(pointerIndex), e.getY(pointerIndex), stylus)) {
             1 -> android.view.PointerIcon.TYPE_TEXT; 2 -> android.view.PointerIcon.TYPE_HAND; 3 -> android.view.PointerIcon.TYPE_CROSSHAIR; 0 -> 0; else -> icon
         }
-        if (type != 0) android.view.PointerIcon.getSystemIcon(context, type) else super.onResolvePointerIcon(e, pointerIndex)
+        if (type >= dev.swiftmultiplatform.ui.input.pointer.PointerIcons.FIRST) dev.swiftmultiplatform.ui.input.pointer.PointerIcons.get(type)
+        else if (type != 0) android.view.PointerIcon.getSystemIcon(context, type) else super.onResolvePointerIcon(e, pointerIndex)
     }
     private var semanticsBuffer: ByteBuffer? = null
     /** Swift's current semantics tree, or null before the first frame. */
@@ -198,7 +215,7 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
         savedState?.let { h.setViewTreeSavedStateRegistryOwner(it) }
         natives.addView(h); h.requestApplyInsets()
     }
-    fun unhost(id: Int) { val h = holders[id] ?: return; if (h.hasFocus()) h.clearFocus(); holders.remove(id); h.removeAllViews(); natives.removeView(h) }
+    fun unhost(id: Int) { val h = holders[id] ?: return; if (h.hasFocus()) h.clearFocus(); holders.remove(id); h.removeAllViews(); (h.parent as? ViewGroup)?.removeView(h) }
     /** The touch that Swift is being told about. */
     private var touching: MotionEvent? = null
     fun touchView(id: Int, cancel: Boolean): Boolean {
@@ -216,7 +233,8 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
         return MotionEvent.obtain(t).apply { offsetLocation(dx, dy); if (cancel) action = MotionEvent.ACTION_CANCEL }
     }
     /** A native view took the focus: a Swift text field gives it up. */
-    override fun requestChildFocus(child: View, focused: View) { if (started) mine { if (Bridge.hasField()) Bridge.clearFocus() }; super.requestChildFocus(child, focused) }
+    override fun requestChildFocus(child: View, focused: View) { nativeTookFocus(); super.requestChildFocus(child, focused) }
+    internal fun nativeTookFocus() { if (started) mine { if (Bridge.hasField()) Bridge.clearFocus() } }
     /** A field of this view gives up the focus when another view takes it. */
     override fun onFocusChanged(gain: Boolean, direction: Int, previous: Rect?) {
         super.onFocusChanged(gain, direction, previous)
@@ -253,7 +271,7 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
         return super.focusSearch(focused, direction)
     }
     fun swiftWantsFrame() { if (!wanted) { wanted = true; if (!holding) frames.schedule() } }
-    private val frames = AndroidUiFrameClock(this) { if (started && lifecycle >= 2 && isAttachedToWindow && wanted && !holding) mine { runFrame() } }
+    private val frames = AndroidUiFrameClock(this, { !windows.isEmpty }) { if (started && lifecycle >= 2 && isAttachedToWindow && wanted && !holding) mine { runFrame() } }
 
     /** Some side is measured by the content: Swift keeps the constraints, and asks for a new layout when the size changes. */
     private var wraps = false
@@ -279,6 +297,7 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
     override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
         natives.layout(0, 0, r - l, b - t)
         if (r <= l || b <= t) return
+        if (started && changed) post { updateArea() }
         if (!started) start(r - l, b - t) else if (changed || windowSize != (r - l to b - t)) sendWindow(r - l, b - t)
     }
     /** The size Swift was last told. */
@@ -302,7 +321,7 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
         var f = 0
         if (c.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK == android.content.res.Configuration.UI_MODE_NIGHT_YES) f = f or 1
         if (c.layoutDirection == LAYOUT_DIRECTION_RTL) f = f or 2
-        if (hasWindowFocus() || !isAttachedToWindow) f = f or 4
+        if (hasWindowFocus() || !isAttachedToWindow || windows.focused != null) f = f or 4
         if (m.isEnabled && m.isTouchExplorationEnabled) f = f or 8
         // AccessibilityServiceStateProvider.android.kt: Switch Access and Voice Access, told by name from Android 13 on.
         if (m.isEnabled && Build.VERSION.SDK_INT >= 33) {
@@ -381,13 +400,19 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
     }
 
     private val insetsListener = InsetsListener(this)
-    internal fun sendInsets(values: IntArray) { if (started) mine { Bridge.writeWords(values); Bridge.insets() } }
+    /** While a dialog has a window of its own, the insets are that window's: it is the one the keyboard comes up in. */
+    internal fun sendInsets(values: IntArray, from: View = this) {
+        if (!started || windows.dialog.let { it != null && it !== from }) return
+        mine { Bridge.writeWords(values); Bridge.insets() }
+    }
+    /** The last dialog's window is gone. */
+    internal fun insetsBack() { insetsListener.send(); requestApplyInsets() }
 
     /** Under a dialog the bars' icons are light, as Compose's dialog window makes them. */
     private var iconsBefore = -1
     private fun updateBarIcons() {
         if (Build.VERSION.SDK_INT < 30) return
-        val c = windowInsetsController ?: return; val dialog = Bridge.hasDialog()
+        val c = windowInsetsController ?: return; val dialog = Bridge.hasDialog()     // false where the dialog has a window
         if (dialog && iconsBefore < 0) { iconsBefore = c.systemBarsAppearance; c.setSystemBarsAppearance(0, LIGHT_BARS) }
         else if (!dialog && iconsBefore >= 0) { c.setSystemBarsAppearance(iconsBefore and LIGHT_BARS, LIGHT_BARS); iconsBefore = -1 }
     }
@@ -459,7 +484,7 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
     }
 
     /** Android 14 and later also tell how far the back gesture is. */
-    private fun newBackCallback(): android.window.OnBackInvokedCallback {
+    internal fun newBackCallback(): android.window.OnBackInvokedCallback {
         if (Build.VERSION.SDK_INT < 34) return android.window.OnBackInvokedCallback { mine { Bridge.goBack() } }
         return object : android.window.OnBackAnimationCallback {
             override fun onBackStarted(e: android.window.BackEvent) { if (started) mine { Bridge.backStarted(e.touchX, e.touchY, e.progress, e.swipeEdge) } }
@@ -480,8 +505,9 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
 
     override fun dispatchDraw(canvas: Canvas) {
         if (!started) return
-        mine { drawContent(canvas); cursorAnchor.onDrawn() }
+        mine { drawing = true; try { drawContent(canvas) } finally { drawing = false }; cursorAnchor.onDrawn() }
     }
+    private var drawing = false
     /** Swift's frame: composition, layout and the drawing that changed. */
     private fun runFrame() {
         wanted = false
@@ -491,8 +517,10 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
         val t1 = System.nanoTime()
         anyRecorded = false; stamp++
         if (n > 0) replay(n)
+        if (!windows.isEmpty) placeViews()
         if (anyRecorded) for (r in roots) restore(layer(r))
         val t2 = System.nanoTime()
+        windows.invalidate(); for (w in windows.all()) w.accessibility.onFrame()
         accessibility.onFrame(); contentCapture?.onFrame(); textOverlays.onFrame(); magnifiers.onFrame(); updateBack(); updateBarIcons()
         swiftNs += t1 - t0; replayNs += t2 - t1; recorded += if (n > 0) Bridge.stat(2) else 0; propsChanged += if (n > 0) Bridge.stat(3) else 0
         stages += intArrayOf(Bridge.stat(4), Bridge.stat(5), Bridge.stat(6))
@@ -506,9 +534,61 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
         for (i in 0 until holders.size()) { val h = holders.valueAt(i); if (h.isLayoutRequested && h.width > 0) h.placeAt(h.left, h.top, h.width, h.height); if (h.dirty) changed(viewLayers[h.viewId]); h.recordIfNeeded() }
         recordHazes()
         for ((i, r) in roots.withIndex()) {
+            if (i > 0 && windows.has(r)) continue
             canvas.drawRenderNode(layer(r).node)
             if (i == 0) drawChild(canvas, natives, drawingTime)      // popups and dialogs are above native views
         }
+    }
+
+    /** A popup's or dialog's layer, in its own window, in the ComposeView's coordinates. */
+    internal fun drawWindow(canvas: Canvas, id: Int) {
+        val l = layers[id] ?: return
+        restore(l); canvas.drawRenderNode(l.node)
+    }
+    override fun onDescendantInvalidated(child: View, target: View) { super.onDescendantInvalidated(child, target); windows.invalidate() }
+    /** Whether the place on the screen is on the view or on one of its windows. */
+    internal fun isOnContent(x: Float, y: Float): Boolean {
+        val at = IntArray(2)
+        return (listOf<View>(this) + windows.all()).any { v -> v.getLocationOnScreen(at); x >= at[0] && y >= at[1] && x < at[0] + v.width && y < at[1] + v.height }
+    }
+    /** Embedded views live in the window that shows them. */
+    internal fun placeViews() {
+        for (i in 0 until holders.size()) {
+            val h = holders.valueAt(i)
+            var l = viewLayers[h.viewId] ?: continue
+            while (true) l = l.parent ?: break
+            val target = windows.showing(l.id)?.takeIf { it.isShowing }?.natives ?: natives
+            if (h.parent !== target) { (h.parent as? ViewGroup)?.removeView(h); target.addView(h) }
+        }
+    }
+    internal fun takeBackViews(w: PopupLayout) {
+        while (w.natives.childCount > 0) { val h = w.natives.getChildAt(0); w.natives.removeView(h); natives.addView(h) }
+    }
+    internal fun accessibilityOf(holder: ViewHolder) = (holder.parent?.parent as? PopupLayout)?.accessibility ?: accessibility
+    /** What the input method talks to: the window that has the focus. */
+    internal val inputView: View get() = windows.focused ?: this
+    /** Where [inputView]'s corner is, in the ComposeView's pixels. */
+    internal val inputOrigin: Pair<Int, Int> get() = windows.focused?.let { it.entry.x to it.entry.y } ?: (0 to 0)
+    /** Set while Swift wants the software keyboard. */
+    private var wantsKeyboard = false
+    internal fun windowFocusChanged(w: PopupLayout, has: Boolean) {
+        sendWindow()
+        if (!has || !started || !mine { Bridge.hasInput() }) return
+        imm.restartInput(w)
+        if (wantsKeyboard) w.post { imm.showSoftInput(w, 0) }
+    }
+    /** Tells Swift where popups and dialogs go: inside the view while it fills its activity's window, else in windows. */
+    private fun updateArea() {
+        if (!started) return
+        val decor = activity?.window?.decorView ?: return
+        if (width <= 0 || height <= 0 || !decor.isAttachedToWindow) return
+        val at = IntArray(2); getLocationOnScreen(at)
+        val d = IntArray(2); decor.getLocationOnScreen(d)
+        val fills = rootView === decor && at[0] == d[0] && at[1] == d[1] && width == decor.width && height == decor.height
+        val now = if (fills) intArrayOf(0, 0, 0, 0) else intArrayOf(d[0] - at[0], d[1] - at[1], decor.width, decor.height)
+        if (now.contentEquals(area)) return
+        now.copyInto(area); inWindows = !fills
+        mine { Bridge.overlayArea(now[0], now[1], now[2], now[3]) }
     }
 
     /** Android throws away every RenderNode's drawing while the window is hidden, and Swift has nothing new to send on return. */
@@ -525,6 +605,7 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
         if (rootView.findFocus() == null) takeFocus()          // the first view in the window; a second one doesn't take it away
         if (hasWindowFocus() && lifecycle < 3) lifecycle = 3
         if (!started) requestLayout()
+        windows.reattach()
         sendWindow(); invalidate()
     }
     override fun onVisibilityAggregated(isVisible: Boolean) { super.onVisibilityAggregated(isVisible); if (isVisible) { returned = true; invalidate() } }
@@ -550,7 +631,9 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
         getLocationInWindow(positionNow); val wx = positionNow[0]; val wy = positionNow[1]
         getLocationOnScreen(positionNow)
         val w = rootView.width; val h = rootView.height
+        updateArea()
         if (!force && wx == position[0] && wy == position[1] && positionNow[0] == position[2] && positionNow[1] == position[3] && w == position[4] && h == position[5]) return
+        windows.reposition()
         position[0] = wx; position[1] = wy; position[2] = positionNow[0]; position[3] = positionNow[1]; position[4] = w; position[5] = h
         mine { Bridge.positionChanged(wx, wy, positionNow[0], positionNow[1], w, h) }
     }
@@ -706,6 +789,7 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
             10 -> { dev.swiftmultiplatform.foundation.OverscrollEffects.remove(w.get(i + 1)); i += 2 }
             8 -> { val n = w.get(i + 1); c = IntArray(n + 1) { w.get(i + 1 + it) }; readPath(0); free = Path(path); i += 2 + n }
             6 -> { val from = i + 2; roots = IntArray(w.get(i + 1)) { w.get(from + it) }; i = from + roots.size }
+            60 -> { val from = i + 2; val n = w.get(i + 1) * dev.swiftmultiplatform.ui.window.WindowEntry.SIZE; windows.update(IntArray(n) { w.get(from + it) }, drawing); i = from + n }
             11 -> {      // GraphicsLayerV29: rotationX, rotationY, cameraDistance, compositingStrategy, blendMode, outsets, colorFilter
                 val l = layer(w.get(i + 1)); val n = l.node; changed(l)
                 n.rotationX = f(i + 2); n.rotationY = f(i + 3); n.setCameraDistance(f(i + 4))
@@ -1007,7 +1091,7 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
     override fun autofill(values: SparseArray<android.view.autofill.AutofillValue>) { mine { autofillManager?.performAutofill(values) } }
     /** As Compose's default ViewCompositionStrategy: the content ends with the window, unless a pooling container keeps the view. */
     override fun onDetachedFromWindow() {
-        super.onDetachedFromWindow(); folds.stop(); textOverlays.hide(); magnifiers.hide(); if (started) mine { Bridge.backCancelled() }; updateBack(false); inputManager.unregisterInputDeviceListener(inputDevices); viewTreeObserver.removeOnTouchModeChangeListener(touchMode)
+        super.onDetachedFromWindow(); windows.detach(); folds.stop(); textOverlays.hide(); magnifiers.hide(); if (started) mine { Bridge.backCancelled() }; updateBack(false); inputManager.unregisterInputDeviceListener(inputDevices); viewTreeObserver.removeOnTouchModeChangeListener(touchMode)
         context.contentResolver.unregisterContentObserver(showPassword)
         treeLifecycle.detach(); context.unregisterComponentCallbacks(trimmed)
         viewTreeObserver.removeOnGlobalLayoutListener(layoutWatch); viewTreeObserver.removeOnScrollChangedListener(scrollWatch)
@@ -1015,15 +1099,18 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
     private fun end() {
         if (!started) return
         contentCapture?.setStarted(false)
+        windows.dismissAll(); area.fill(0); inWindows = false
         mine { savedState = Bridge.save(); started = false; wraps = false; Bridge.stop() }
         treeState.dispose()
         Bridge.stopped(this)
         for (k in layers.size() - 1 downTo 0) if (layers.valueAt(k).owner === this) { layers.valueAt(k).node.discardDisplayList(); layers.removeAt(k) }
         roots = IntArray(0); holders.clear(); natives.removeAllViews(); requestLayout()     // text layouts stay: Swift keeps its texts and says when one is free
     }
+    internal fun keyBeforeKeyboard(e: KeyEvent): Boolean =
+        started && mine { Bridge.key(e.keyCode, e.metaState or 0x40000000, e.unicodeChar and android.view.KeyCharacterMap.COMBINING_ACCENT_MASK, e.action == KeyEvent.ACTION_DOWN) }
     /** Modifier.onInterceptKeyBeforeSoftKeyboard. The highest free bit of the meta state tells Swift that the keyboard hasn't seen the key. */
     override fun dispatchKeyEventPreIme(e: KeyEvent): Boolean =
-        started && isFocused && mine { Bridge.key(e.keyCode, e.metaState or 0x40000000, e.unicodeChar and android.view.KeyCharacterMap.COMBINING_ACCENT_MASK, e.action == KeyEvent.ACTION_DOWN) } || super.dispatchKeyEventPreIme(e)
+        isFocused && keyBeforeKeyboard(e) || super.dispatchKeyEventPreIme(e)
     override fun dispatchKeyEvent(e: KeyEvent): Boolean {
         if (e.keyCode == KeyEvent.KEYCODE_BACK && e.action == KeyEvent.ACTION_UP && goBack()) return true
         return super.dispatchKeyEvent(e)
@@ -1041,27 +1128,29 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
     /** The numbers are Swift's ImeCall. */
     fun ime(what: Int, a: Int, b: Int, c: Int, d: Int): Unit = mine {
         when (what) {
-            0 -> { if (!isFocused) requestFocus(); imm.restartInput(this) }
-            1 -> { imm.hideSoftInputFromWindow(windowToken, 0); if (!Bridge.hasInput()) imm.restartInput(this) }
-            2 -> { imm.updateSelection(this, a, b, c, d); updateExtractedText() }
+            0 -> { val v = inputView; if (!v.isFocused) v.requestFocus(); imm.restartInput(v) }
+            1 -> { wantsKeyboard = false; imm.hideSoftInputFromWindow(inputView.windowToken, 0); if (!Bridge.hasInput()) imm.restartInput(inputView) }
+            2 -> { imm.updateSelection(inputView, a, b, c, d); updateExtractedText() }
             26 -> updateExtractedText()
-            27 -> if (Build.VERSION.SDK_INT >= 34) imm.prepareStylusHandwritingDelegation(this)
+            27 -> if (Build.VERSION.SDK_INT >= 34) imm.prepareStylusHandwritingDelegation(inputView)
             // Posted: the field's input connection has to be there.
-            28 -> if (Build.VERSION.SDK_INT >= 34) postOnAnimation { imm.acceptStylusHandwritingDelegation(this) }
-            3 -> imm.restartInput(this)
-            4 -> post { imm.showSoftInput(this, 0) }
+            28 -> if (Build.VERSION.SDK_INT >= 34) postOnAnimation { imm.acceptStylusHandwritingDelegation(inputView) }
+            3 -> imm.restartInput(inputView)
+            4 -> { wantsKeyboard = true; post { imm.showSoftInput(inputView, 0) } }
             5 -> performHapticFeedback(android.view.HapticFeedbackConstants.TEXT_HANDLE_MOVE)
             6 -> performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
             7 -> performHapticFeedback(feedbackConstantOrFallback(a))
-            8 -> imm.hideSoftInputFromWindow(windowToken, 0)
+            8 -> { wantsKeyboard = false; imm.hideSoftInputFromWindow(inputView.windowToken, 0) }
             in 10..16 -> autofillManager.call(what, a, b, c, d)
             // Sent after a frame, when the field's input connection is there.
-            17 -> if (Build.VERSION.SDK_INT >= 34) postOnAnimation { imm.startStylusHandwriting(this) }
+            17 -> if (Build.VERSION.SDK_INT >= 34) postOnAnimation { imm.startStylusHandwriting(inputView) }
             9 -> { darkBarIcons = a != 0; applyBarIcons() }
             18 -> keepScreenOn = a != 0
             20 -> try { playSoundEffect(android.view.SoundEffectConstants.CLICK) } catch (_: android.os.DeadObjectException) {}
             // TimePicker.android.kt's TimeInputErrorHandlerImpl.
             31 -> context.getSystemService(android.media.AudioManager::class.java).playSoundEffect(android.media.AudioManager.FX_KEYPRESS_INVALID, 0.5f)
+            // AndroidTextToolbar.android.swift: the place is in this view; a popup's window has its own coordinates.
+            60 -> textToolbar.show(inputView, a, b - inputOrigin.first, c - inputOrigin.second, d)
             // RectListNode.swift: the system's own list, without what others have put there.
             21 -> if (Build.VERSION.SDK_INT >= 29) systemGestureExclusionRects = systemGestureExclusionRects + Rect(a, b, c, d)
             22 -> if (Build.VERSION.SDK_INT >= 29) systemGestureExclusionRects = systemGestureExclusionRects - Rect(a, b, c, d)
@@ -1070,7 +1159,8 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
             29 -> requestLayout()
             30 -> if (!hasFocus()) takeFocus()
             // SecureFlagPolicy.swift. A window that the app made secure itself stays so.
-            25 -> activity?.window?.let { w ->
+            // A popup or dialog with a window of its own is secured there, not the whole activity.
+            25 -> if (!inWindows || a == 0) activity?.window?.let { w ->
                 val flag = android.view.WindowManager.LayoutParams.FLAG_SECURE
                 if (a != 0) { if (w.attributes.flags and flag == 0) { w.addFlags(flag); madeSecure = true } }
                 else if (madeSecure) { w.clearFlags(flag); madeSecure = false }
@@ -1078,9 +1168,10 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
             19 -> if (Build.VERSION.SDK_INT >= 35) setContentSensitivity(if (a != 0) CONTENT_SENSITIVITY_SENSITIVE else CONTENT_SENSITIVITY_NOT_SENSITIVE)
         }
     }
+    private val textToolbar = AndroidTextToolbar { item -> mine { Bridge.textToolbarAction(item) } }
     /** The connection whose keyboard watches the extracted text, and its token. */
     internal var extractedTextMonitor: Pair<StatelessInputConnection, Int>? = null
-    private fun updateExtractedText() { extractedTextMonitor?.let { imm.updateExtractedText(this, it.second, it.first.extractedText()) } }
+    private fun updateExtractedText() { extractedTextMonitor?.let { imm.updateExtractedText(inputView, it.second, it.first.extractedText()) } }
     internal val cursorAnchor = LegacyCursorAnchorInfoController(this)
     private var madeSecure = false
     private val keysDown = HashSet<Int>()

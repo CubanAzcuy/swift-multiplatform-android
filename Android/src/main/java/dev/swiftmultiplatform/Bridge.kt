@@ -112,6 +112,9 @@ object Bridge {
     /** onTrimMemory: Swift drops what it can read again. */
     @JvmStatic external fun trimMemory()
     /** Where the view is in its window and on the screen, and the window's size, in pixels. */
+    /** The activity's window in the ComposeView's pixels, where popups and dialogs go into windows; all 0: they are drawn inside. */
+    @JvmStatic external fun overlayArea(x: Int, y: Int, width: Int, height: Int)
+    @JvmStatic external fun touchedBeyondWindows()
     @JvmStatic external fun positionChanged(windowX: Int, windowY: Int, screenX: Int, screenY: Int, windowWidth: Int, windowHeight: Int)
     @JvmStatic fun recommendedTimeout(ms: Int, flags: Int) = host?.accessibility?.manager?.getRecommendedTimeoutMillis(ms, flags) ?: ms
     @JvmStatic external fun canGoBack(): Boolean
@@ -167,6 +170,7 @@ object Bridge {
     @JvmStatic external fun mouse(kind: Int, x: Float, y: Float, h: Float, v: Float, hf: Float, vf: Float): Boolean
     /** 1 text, 2 hand, 3 crosshair, 0 nothing special. */
     @JvmStatic external fun pointerIcon(x: Float, y: Float, stylus: Boolean): Int
+    @JvmStatic external fun textToolbarAction(item: Int)
     @JvmStatic external fun imeEdit(op: Int, a: Int, b: Int, text: String?): Boolean
     /** A handwriting gesture on the focused field, its areas as floats in [words]; see Swift's HandwritingGestureData. */
     @JvmStatic private external fun handwriting(kind: Int, granularity: Int, count: Int, preview: Boolean, text: String, fallback: String?): Int
@@ -177,7 +181,7 @@ object Bridge {
     /** Leaves what a CursorAnchorInfo is built from in [words]; returns how many words. */
     @JvmStatic external fun cursorAnchor(): Int
     /** Content from the keyboard that is not text, as ClipDatas' string. */
-    @JvmStatic external fun commitContent(clip: String): Boolean
+    @JvmStatic external fun commitContent(clip: String, linkUri: String?, extras: String): Boolean
     @JvmStatic private external fun imeField(what: Int): String?
     @JvmStatic external fun key(code: Int, meta: Int, unicode: Int, down: Boolean): Boolean
     /** The focused field's text as shown, and its selection and options (null when no field is focused). */

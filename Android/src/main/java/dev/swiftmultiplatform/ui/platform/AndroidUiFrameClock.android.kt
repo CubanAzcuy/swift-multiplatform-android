@@ -25,7 +25,7 @@ import android.view.animation.AnimationUtils
  * [schedule] asks for one frame. A view that shows draws in it; one that doesn't (invisible, no size) still gets its frame
  * through [undrawn], as Compose's frame clock ticks without a draw.
  */
-internal class AndroidUiFrameClock(private val view: View, private val undrawn: () -> Unit) : Choreographer.FrameCallback {
+internal class AndroidUiFrameClock(private val view: View, private val ahead: () -> Boolean, private val undrawn: () -> Unit) : Choreographer.FrameCallback {
     private val choreographer = Choreographer.getInstance()
     @Volatile private var posted = false
     private var vsync = 0L
@@ -35,7 +35,10 @@ internal class AndroidUiFrameClock(private val view: View, private val undrawn: 
 
     override fun doFrame(frameTimeNanos: Long) {
         posted = false; vsync = frameTimeNanos
-        if (view.isShown && view.width > 0 && view.height > 0) view.invalidate() else undrawn()
+        // With popups in windows of their own, the frame is made before any window draws.
+        val first = ahead()
+        if (first) undrawn()
+        if (view.isShown && view.width > 0 && view.height > 0) view.invalidate() else if (!first) undrawn()
     }
 
     /** The vsync's time for the frame now running; a draw nobody asked a frame for takes the animation clock's, never backwards. */

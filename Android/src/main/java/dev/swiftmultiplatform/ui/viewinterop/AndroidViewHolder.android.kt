@@ -38,7 +38,7 @@ import androidx.lifecycle.LifecycleRegistry
 import androidx.lifecycle.setViewTreeLifecycleOwner
 
 class ViewHolder(context: Context, val view: View, private val host: ComposeView, val viewId: Int) : ViewGroup(context), NestedScrollingParent3 {
-    override fun onInitializeAccessibilityNodeInfo(info: android.view.accessibility.AccessibilityNodeInfo) { super.onInitializeAccessibilityNodeInfo(info); host.accessibility.describeHolder(this, info) }
+    override fun onInitializeAccessibilityNodeInfo(info: android.view.accessibility.AccessibilityNodeInfo) { super.onInitializeAccessibilityNodeInfo(info); host.accessibilityOf(this).describeHolder(this, info) }
     val node = RenderNode("view")
     var dirty = true
     private var drawing = false

@@ -50,7 +50,8 @@ internal class IndirectPointers(private val view: View) {
             val o = i * 4
             w.put(o, e.getPointerId(i)); w.put(o + 1, e.getX(i).toRawBits()); w.put(o + 2, e.getY(i).toRawBits()); w.put(o + 3, e.getPressure(i).toRawBits())
         }
-        val consumed = Bridge.indirect(e.actionMasked, e.getPointerId(e.actionIndex), e.pointerCount, e.eventTime, eventAxis)
+        current = e
+        val consumed = try { Bridge.indirect(e.actionMasked, e.getPointerId(e.actionIndex), e.pointerCount, e.eventTime, eventAxis) } finally { current = null }
         if (e.actionMasked == MotionEvent.ACTION_CANCEL) { cancel(); return }
         when (e.action) {
             MotionEvent.ACTION_DOWN -> { axis = eventAxis; ignoreCurrentGestureStream = false }
@@ -75,7 +76,10 @@ internal class IndirectPointers(private val view: View) {
         return NONE
     }
 
-    private companion object {
+    companion object {
+        private var current: MotionEvent? = null
+        /** IndirectPointerEvent.nativeEvent: the event that Swift is being told about. */
+        @JvmStatic fun current(): MotionEvent? = current
         const val NONE = 0; const val X = 1; const val Y = 2
         const val RATIO_CUTOFF = 5f
     }

@@ -66,7 +66,7 @@ private class HandleView(private val host: ComposeView, private val kind: Int) :
         if (left != isLeft || tint != color) { left = isLeft; tint = color; paint.colorFilter = PorterDuffColorFilter(color, PorterDuff.Mode.SRC_IN); invalidate() }
         if (isAttachedToWindow) windows.updateViewLayout(this, params)
         else if (host.isAttachedToWindow) {
-            params.token = host.applicationWindowToken
+            params.token = host.inputView.applicationWindowToken     // above a dialog that has the field
             val secure = (host.rootView.layoutParams as? WindowManager.LayoutParams)?.flags?.and(WindowManager.LayoutParams.FLAG_SECURE) ?: 0
             params.flags = params.flags and WindowManager.LayoutParams.FLAG_SECURE.inv() or secure
             windows.addView(this, params)
@@ -97,6 +97,7 @@ class AndroidTextFieldOverlays(private val host: ComposeView) {
     private val toolbar = AndroidTextContextMenuToolbarProvider(host)
     private var magnifier: Magnifier? = null
     private var magnified: PointF? = null
+    private var magnifiedView: View? = null
     private var shown = false
 
     fun update(w: IntBuffer) {
@@ -108,8 +109,12 @@ class AndroidTextFieldOverlays(private val host: ComposeView) {
         if (Build.VERSION.SDK_INT < 28) return
         if (v[19] != 0) {
             @Suppress("DEPRECATION")
-            val m = magnifier ?: Magnifier(host).also { magnifier = it; host.mine { Bridge.magnifierWidth(it.width) } }
-            magnified = PointF(f(20), f(21)); m.show(f(20), f(21))
+            // It magnifies what is in the window of the field.
+            val on = host.inputView
+            if (on !== magnifiedView) { magnifier?.dismiss(); magnifier = null; magnifiedView = on }
+            val m = magnifier ?: Magnifier(on).also { magnifier = it; host.mine { Bridge.magnifierWidth(it.width) } }
+            val (x, y) = host.inputOrigin
+            magnified = PointF(f(20), f(21)); m.show(f(20) - x, f(21) - y)
         } else if (magnified != null) { magnified = null; magnifier?.dismiss(); magnifier = null }
     }
     /** The magnifier copies the screen: once more when what was just drawn is there. */

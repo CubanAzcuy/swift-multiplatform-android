@@ -45,14 +45,20 @@ class StatelessInputConnection(private val view: ComposeView) : InputConnection 
         view.cursorAnchor.stop()
     }
 
-    override fun commitText(text: CharSequence?, newCursorPosition: Int): Boolean { if (!open) return false; if (text != null) edit(1, newCursorPosition, 0, text.toString()); return true }
+    override fun commitText(text: CharSequence?, newCursorPosition: Int): Boolean = commit(text, newCursorPosition, false)
+    override fun commitText(text: CharSequence, newCursorPosition: Int, textAttribute: TextAttribute?): Boolean = commit(text, newCursorPosition, selected(textAttribute))
+    private fun commit(text: CharSequence?, newCursorPosition: Int, suggestion: Boolean): Boolean { if (!open) return false; if (text != null) edit(1, newCursorPosition, if (suggestion) 1 else 0, text.toString()); return true }
+    /** A suggestion was picked (TextAttribute.isTextSuggestionSelected, Android 16). */
+    private fun selected(a: TextAttribute?) = Build.VERSION.SDK_INT >= 36 && a?.isTextSuggestionSelected == true
     override fun setComposingRegion(start: Int, end: Int): Boolean { if (!open) return false; edit(2, start, end); return true }
-    override fun setComposingText(text: CharSequence?, newCursorPosition: Int): Boolean {
+    override fun setComposingText(text: CharSequence?, newCursorPosition: Int): Boolean = compose(text, newCursorPosition, false)
+    override fun setComposingText(text: CharSequence, newCursorPosition: Int, textAttribute: TextAttribute?): Boolean = compose(text, newCursorPosition, selected(textAttribute))
+    private fun compose(text: CharSequence?, newCursorPosition: Int, suggestion: Boolean): Boolean { 
         if (!open) return false
         if (text == null) return true
         // The keyboard's looks for what it composes go ahead of the text.
         composingSpans(text)?.let { edit(12, 0, 0, it) }
-        edit(3, newCursorPosition, 0, text.toString())
+        edit(3, newCursorPosition, if (suggestion) 1 else 0, text.toString())
         return true
     }
     override fun deleteSurroundingText(beforeLength: Int, afterLength: Int): Boolean { if (!open) return false; edit(4, beforeLength, afterLength); return true }
@@ -125,7 +131,10 @@ class StatelessInputConnection(private val view: ComposeView) : InputConnection 
         }
         val description = inputContentInfo.description
         val clip = android.content.ClipData(description, android.content.ClipData.Item(inputContentInfo.contentUri))
-        return Bridge.on(view) { Bridge.commitContent(dev.swiftmultiplatform.ui.platform.ClipDatas.encode(description, clip)) }
+        // PlatformTransferableContent: the link and the extras; each extra as its name, a zero and its value, zeros between.
+        val link = inputContentInfo.linkUri?.toString()
+        @Suppress("DEPRECATION") val extras = opts?.let { b -> b.keySet().joinToString("\u0000") { "$it\u0000${b.get(it)}" } } ?: ""
+        return Bridge.on(view) { Bridge.commitContent(dev.swiftmultiplatform.ui.platform.ClipDatas.encode(description, clip), link, extras) }
     }
 }
 
