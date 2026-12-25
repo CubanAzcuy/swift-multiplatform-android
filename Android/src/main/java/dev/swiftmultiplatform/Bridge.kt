@@ -136,7 +136,7 @@ object Bridge {
     /** A mouse's wheel (0, with the turn and Android's pixels per notch) or where it hovers (1, and 2 when it leaves). */
     @JvmStatic external fun mouse(kind: Int, x: Float, y: Float, h: Float, v: Float, hf: Float, vf: Float): Boolean
     /** 1 text, 2 hand, 3 crosshair, 0 nothing special. */
-    @JvmStatic external fun pointerIcon(x: Float, y: Float): Int
+    @JvmStatic external fun pointerIcon(x: Float, y: Float, stylus: Boolean): Int
     @JvmStatic external fun imeEdit(op: Int, a: Int, b: Int, text: String?): Boolean
     @JvmStatic private external fun imeField(what: Int): String?
     @JvmStatic external fun key(code: Int, meta: Int, unicode: Int, down: Boolean): Boolean
@@ -287,6 +287,10 @@ object Bridge {
     @JvmStatic fun removeView(id: Int) { host?.unhost(id) }
     @JvmStatic fun measureView(id: Int, minW: Int, maxW: Int, minH: Int, maxH: Int): Long = host?.holders?.get(id)?.measureFor(minW, maxW, minH, maxH) ?: 0
     @JvmStatic fun touchView(id: Int, cancel: Boolean): Boolean = host?.touchView(id, cancel) ?: false
+    @JvmStatic fun viewHasFocusable(id: Int): Boolean = host?.holders?.get(id)?.view?.hasFocusable() ?: false
+    @JvmStatic fun viewRequestFocus(id: Int, direction: Int): Boolean = host?.holders?.get(id)?.requestInteropFocus(direction) ?: false
+    @JvmStatic fun viewClearFocus(id: Int) { val v = host?.holders?.get(id)?.view ?: return; if (v.hasFocus() || v.isFocused) v.clearFocus() }
+    @JvmStatic fun viewLifecycle(id: Int, state: Int) { host?.holders?.get(id)?.lifecycle(state) }
     /** isComposeRootInScrollableContainer: a press waits before it shows. */
     @JvmStatic fun delaysPressedState(): Boolean = generateSequence(host?.parent) { it.parent }.any { (it as? android.view.ViewGroup)?.shouldDelayChildPressedState() == true }
     /** The touch Swift is being told about, moved by [dx], [dy] (PointerInteropUtils); null once it is over. */
@@ -307,7 +311,8 @@ object Bridge {
     @JvmStatic external fun viewDisallowsIntercept(id: Int, disallow: Boolean)
     @JvmStatic external fun viewIntoView(id: Int, left: Int, top: Int, right: Int, bottom: Int)
     /** Before or after the view scrolled. What Compose took, the x in the upper half. */
-    @JvmStatic external fun viewScroll(id: Int, before: Boolean, usedX: Int, usedY: Int, dx: Int, dy: Int): Long
+    @JvmStatic external fun viewScroll(id: Int, before: Boolean, usedX: Int, usedY: Int, dx: Int, dy: Int, touch: Boolean): Long
+    @JvmStatic external fun viewFocus(id: Int, gained: Boolean)
     @JvmStatic external fun viewFling(id: Int, before: Boolean, consumed: Boolean, vx: Float, vy: Float)
 
     @JvmStatic fun requestFrame(view: Int) { views[view]?.swiftWantsFrame() }

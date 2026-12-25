@@ -15,7 +15,7 @@
  */
 
 // Modified for SwiftMultiplatform: the view half. Its LayoutNode, the pointer filter and the nested scroll dispatcher are in Swift
-// (AndroidView.android.swift), and Android's own nested scrolling calls stand in for androidx.core's.
+// (AndroidView.android.swift).
 package dev.swiftmultiplatform
 
 import android.content.Context
@@ -25,9 +25,19 @@ import android.graphics.Region
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
+import android.view.ViewTreeObserver
 import android.view.WindowInsets
+import androidx.core.view.NestedScrollingParent3
+import androidx.core.view.NestedScrollingParentHelper
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsAnimationCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.LifecycleRegistry
+import androidx.lifecycle.setViewTreeLifecycleOwner
 
-class ViewHolder(context: Context, val view: View, private val host: ComposeView, val viewId: Int) : ViewGroup(context) {
+class ViewHolder(context: Context, val view: View, private val host: ComposeView, val viewId: Int) : ViewGroup(context), NestedScrollingParent3 {
     override fun onInitializeAccessibilityNodeInfo(info: android.view.accessibility.AccessibilityNodeInfo) { super.onInitializeAccessibilityNodeInfo(info); host.accessibility.describeHolder(this, info) }
     val node = RenderNode("view")
     var dirty = true
@@ -35,7 +45,52 @@ class ViewHolder(context: Context, val view: View, private val host: ComposeView
     private var lastWidthSpec = UNMEASURED; private var lastHeightSpec = UNMEASURED
     private val location = IntArray(2)
     private var insets: WindowInsets? = null
-    init { clipChildren = false; isSaveFromParentEnabled = false; addView(view); importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_YES }
+    init {
+        clipChildren = false; isSaveFromParentEnabled = false; addView(view); importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_YES
+        // Insets that animate inside the view are offset by its position too.
+        ViewCompat.setWindowInsetsAnimationCallback(this, object : WindowInsetsAnimationCompat.Callback(DISPATCH_MODE_CONTINUE_ON_SUBTREE) {
+            override fun onStart(animation: WindowInsetsAnimationCompat, bounds: WindowInsetsAnimationCompat.BoundsCompat) =
+                WindowInsetsAnimationCompat.BoundsCompat(inset(bounds.lowerBound), inset(bounds.upperBound))
+            override fun onProgress(insets: WindowInsetsCompat, running: MutableList<WindowInsetsAnimationCompat>): WindowInsetsCompat =
+                insets.inset(maxOf(left, 0), maxOf(top, 0), maxOf(host.width - right, 0), maxOf(host.height - bottom, 0))
+        })
+    }
+    private fun inset(i: androidx.core.graphics.Insets) = androidx.core.graphics.Insets.of(
+        maxOf(i.left - maxOf(left, 0), 0), maxOf(i.top - maxOf(top, 0), 0),
+        maxOf(i.right - maxOf(host.width - right, 0), 0), maxOf(i.bottom - maxOf(host.height - bottom, 0), 0))
+
+    // Lifecycle: that of the place in the content, where it isn't the activity's.
+    private var lifecycleOwner: ContentLifecycle? = null
+    private class ContentLifecycle : LifecycleOwner {
+        val registry = LifecycleRegistry(this)
+        override val lifecycle: Lifecycle get() = registry
+    }
+    /** [state] as Lifecycle.State's ordinal, which Swift's matches. */
+    fun lifecycle(state: Int) {
+        val to = Lifecycle.State.values()[state]
+        val owner = lifecycleOwner ?: ContentLifecycle().also { lifecycleOwner = it; setViewTreeLifecycleOwner(it) }
+        // A registry can't be destroyed before it was created, and nothing comes after.
+        val now = owner.registry.currentState
+        if (now == Lifecycle.State.DESTROYED || to == Lifecycle.State.INITIALIZED || (to == Lifecycle.State.DESTROYED && now == Lifecycle.State.INITIALIZED)) return
+        owner.registry.currentState = to
+    }
+
+    // Focus: Swift hears when the view, or something in it, takes or loses it (FocusGroupNode.onGlobalFocusChanged).
+    private val focusListener = ViewTreeObserver.OnGlobalFocusChangeListener { old, new ->
+        val lost = contains(old); val got = contains(new)
+        if (lost != got) host.mine { Bridge.viewFocus(viewId, got) }
+    }
+    private fun contains(v: View?): Boolean = v != null && v !== this && generateSequence(v.parent) { it.parent }.any { it === this }
+    override fun onAttachedToWindow() { super.onAttachedToWindow(); viewTreeObserver.addOnGlobalFocusChangeListener(focusListener) }
+    override fun onDetachedFromWindow() { viewTreeObserver.removeOnGlobalFocusChangeListener(focusListener); super.onDetachedFromWindow() }
+    /** View.requestInteropFocus */
+    fun requestInteropFocus(direction: Int): Boolean {
+        val v = view
+        if (v.isFocused || v.hasFocus()) return true
+        if (direction == 0) return v.requestFocus()
+        if (v !is ViewGroup || v.isFocusable) return v.requestFocus(direction)
+        return android.view.FocusFinder.getInstance().findNextFocus(v, null, direction)?.requestFocus(direction) ?: v.requestFocus(direction)
+    }
 
     fun recordIfNeeded() {
         if (!dirty && node.hasDisplayList()) return
@@ -77,7 +132,7 @@ class ViewHolder(context: Context, val view: View, private val host: ComposeView
     override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) = view.layout(0, 0, r - l, b - t)
     /** Swift's place for it, in the host's pixels. */
     fun placeAt(x: Int, y: Int, w: Int, h: Int) {
-        val moved = x != left || y != top
+        val moved = x != left || y != top || w != width || h != height
         if (measuredWidth != w || measuredHeight != h) measure(MeasureSpec.makeMeasureSpec(w, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(h, MeasureSpec.EXACTLY))
         if (width != w || height != h || isLayoutRequested) { layout(x, y, x + w, y + h); dirty = true } else { offsetLeftAndRight(x - left); offsetTopAndBottom(y - top) }
         // If no parent consumed them, moving changes the insets that are left for the view.
@@ -119,16 +174,31 @@ class ViewHolder(context: Context, val view: View, private val host: ComposeView
         return true     // Compose doesn't tell whether this caused a scroll
     }
 
-    // Nested scrolling: the view scrolls inside Compose's scrolling containers.
-    override fun onStartNestedScroll(child: View, target: View, axes: Int) = axes and (SCROLL_AXIS_VERTICAL or SCROLL_AXIS_HORIZONTAL) != 0
-    override fun onNestedPreScroll(target: View, dx: Int, dy: Int, consumed: IntArray) {
+    // Nested scrolling: the view scrolls inside Compose's scrolling containers. A fling's scrolling comes as TYPE_NON_TOUCH.
+    private val scrollingParent = NestedScrollingParentHelper(this)
+    override fun onStartNestedScroll(child: View, target: View, axes: Int, type: Int) =
+        axes and (SCROLL_AXIS_VERTICAL or SCROLL_AXIS_HORIZONTAL) != 0
+    override fun onStartNestedScroll(child: View, target: View, axes: Int) = onStartNestedScroll(child, target, axes, ViewCompat.TYPE_TOUCH)
+    override fun onNestedScrollAccepted(child: View, target: View, axes: Int, type: Int) = scrollingParent.onNestedScrollAccepted(child, target, axes, type)
+    override fun onNestedScrollAccepted(child: View, target: View, axes: Int) = onNestedScrollAccepted(child, target, axes, ViewCompat.TYPE_TOUCH)
+    override fun onStopNestedScroll(target: View, type: Int) = scrollingParent.onStopNestedScroll(target, type)
+    override fun onStopNestedScroll(target: View) = onStopNestedScroll(target, ViewCompat.TYPE_TOUCH)
+    override fun getNestedScrollAxes() = scrollingParent.nestedScrollAxes
+    override fun onNestedPreScroll(target: View, dx: Int, dy: Int, consumed: IntArray, type: Int) {
         if (!isNestedScrollingEnabled) return
-        val c = host.mine { Bridge.viewScroll(viewId, true, 0, 0, dx, dy) }
+        val c = host.mine { Bridge.viewScroll(viewId, true, 0, 0, dx, dy, type == ViewCompat.TYPE_TOUCH) }
         consumed[0] = (c shr 32).toInt(); consumed[1] = c.toInt()
     }
-    override fun onNestedScroll(target: View, dxConsumed: Int, dyConsumed: Int, dxUnconsumed: Int, dyUnconsumed: Int) {
-        if (isNestedScrollingEnabled) host.mine { Bridge.viewScroll(viewId, false, dxConsumed, dyConsumed, dxUnconsumed, dyUnconsumed) }
+    override fun onNestedPreScroll(target: View, dx: Int, dy: Int, consumed: IntArray) = onNestedPreScroll(target, dx, dy, consumed, ViewCompat.TYPE_TOUCH)
+    override fun onNestedScroll(target: View, dxConsumed: Int, dyConsumed: Int, dxUnconsumed: Int, dyUnconsumed: Int, type: Int, consumed: IntArray) {
+        if (!isNestedScrollingEnabled) return
+        val c = host.mine { Bridge.viewScroll(viewId, false, dxConsumed, dyConsumed, dxUnconsumed, dyUnconsumed, type == ViewCompat.TYPE_TOUCH) }
+        consumed[0] += (c shr 32).toInt(); consumed[1] += c.toInt()
     }
+    override fun onNestedScroll(target: View, dxConsumed: Int, dyConsumed: Int, dxUnconsumed: Int, dyUnconsumed: Int, type: Int) =
+        onNestedScroll(target, dxConsumed, dyConsumed, dxUnconsumed, dyUnconsumed, type, IntArray(2))
+    override fun onNestedScroll(target: View, dxConsumed: Int, dyConsumed: Int, dxUnconsumed: Int, dyUnconsumed: Int) =
+        onNestedScroll(target, dxConsumed, dyConsumed, dxUnconsumed, dyUnconsumed, ViewCompat.TYPE_TOUCH, IntArray(2))
     override fun onNestedPreFling(target: View, vx: Float, vy: Float): Boolean { if (isNestedScrollingEnabled) host.mine { Bridge.viewFling(viewId, true, false, vx, vy) }; return false }
     override fun onNestedFling(target: View, vx: Float, vy: Float, consumed: Boolean): Boolean { if (isNestedScrollingEnabled) host.mine { Bridge.viewFling(viewId, false, consumed, vx, vy) }; return false }
     override fun isNestedScrollingEnabled() = view.isNestedScrollingEnabled
