@@ -31,10 +31,10 @@ class StatelessInputConnection(private val view: ComposeView) : InputConnection 
     private val text get() = Bridge.on(view) { Bridge.imeText() }
     private val state get() = Bridge.on(view) { Bridge.imeState() }
     private fun edit(op: Int, a: Int = 0, b: Int = 0, text: String? = null) = Bridge.on(view) { Bridge.imeEdit(op, a, b, text) }
-    /** A connection serves one field. Once another has the focus it answers nothing, as Compose's NullableInputConnectionWrapper. */
-    private val field = Bridge.on(view) { Bridge.fieldId() }
+    /** A connection serves one session. Once another has started it answers nothing, as Compose's NullableInputConnectionWrapper. */
+    private val session = Bridge.on(view) { Bridge.inputSession() }
     private var closed = false
-    private val open get() = !closed && view.started && Bridge.on(view) { Bridge.fieldId() } == field
+    private val open get() = !closed && view.started && Bridge.on(view) { Bridge.inputSession() } == session
 
     override fun beginBatchEdit() = open && edit(8)
     override fun endBatchEdit() = open && edit(9)
