@@ -24,7 +24,7 @@ import android.view.WindowInsets
 import android.view.WindowInsetsAnimation
 
 /** Before Android 11 there are no kinds and no animation; those come from the older calls, as in WindowInsetsCompat. */
-internal class InsetsListener(private val view: ComposeView) : View.OnApplyWindowInsetsListener, Runnable {
+internal class InsetsListener(private val view: ComposeView, private val on: View = view) : View.OnApplyWindowInsetsListener, Runnable {
     /**
      * `true` between onPrepare and onStart: onApplyWindowInsets then brings the target size, which isn't reported because we
      * always want the current one. On R a cancelled animation makes no further call, so there [run] is posted to find out.
@@ -35,8 +35,8 @@ internal class InsetsListener(private val view: ComposeView) : View.OnApplyWindo
     var savedInsets: WindowInsets? = null
 
     init {
-        view.setOnApplyWindowInsetsListener(this)
-        if (Build.VERSION.SDK_INT >= 30) view.setWindowInsetsAnimationCallback(Animation())
+        on.setOnApplyWindowInsetsListener(this)
+        if (Build.VERSION.SDK_INT >= 30) on.setWindowInsetsAnimationCallback(Animation())
     }
 
     private inner class Animation : WindowInsetsAnimation.Callback(DISPATCH_MODE_CONTINUE_ON_SUBTREE) {
@@ -76,7 +76,7 @@ internal class InsetsListener(private val view: ComposeView) : View.OnApplyWindo
     // Four numbers for each kind in Swift's order (WindowInsetsHolder.Kind), then which of the first nine are visible.
     private val values = IntArray(17 * 4 + 1)
     private fun put(kind: Int, i: Insets) { val o = kind * 4; values[o] = i.left; values[o + 1] = i.top; values[o + 2] = i.right; values[o + 3] = i.bottom }
-    fun send() { view.sendInsets(values) }
+    fun send() { view.sendInsets(values, on) }
     private fun updateImeAnimationSource(i: WindowInsets) = put(10, ime(i))
     private fun updateImeAnimationTarget(i: WindowInsets) = put(11, ime(i))
     @Suppress("DEPRECATION")

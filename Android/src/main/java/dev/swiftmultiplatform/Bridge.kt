@@ -112,6 +112,9 @@ object Bridge {
     /** onTrimMemory: Swift drops what it can read again. */
     @JvmStatic external fun trimMemory()
     /** Where the view is in its window and on the screen, and the window's size, in pixels. */
+    /** The activity's window in the ComposeView's pixels, where popups and dialogs go into windows; all 0: they are drawn inside. */
+    @JvmStatic external fun overlayArea(x: Int, y: Int, width: Int, height: Int)
+    @JvmStatic external fun touchedBeyondWindows()
     @JvmStatic external fun positionChanged(windowX: Int, windowY: Int, screenX: Int, screenY: Int, windowWidth: Int, windowHeight: Int)
     @JvmStatic fun recommendedTimeout(ms: Int, flags: Int) = host?.accessibility?.manager?.getRecommendedTimeoutMillis(ms, flags) ?: ms
     @JvmStatic external fun canGoBack(): Boolean

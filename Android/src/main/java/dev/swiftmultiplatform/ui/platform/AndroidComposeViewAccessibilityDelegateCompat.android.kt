@@ -95,7 +95,7 @@ internal data class Link(val start: Int, val end: Int, val url: String?)
 internal data class Speech(val start: Int, val end: Int, val verbatim: String)
 
 /** SemanticsNode of the unmerged tree. */
-internal class Node(val id: Int, val parent: Node?) {
+internal class Node(val id: Int, var parent: Node?) {
     /** IsShowingTextSubstitution: -1 no substitution, 0 the text itself, 1 the substitution. */
     var substitution = -1
     var isFake = false; var order = 0; var placeOrder = 0
@@ -167,24 +167,25 @@ internal fun legacyClassName(r: Role) = when (r) {
     else -> null
 }
 
-internal class AndroidComposeViewAccessibilityDelegateCompat(private val view: ComposeView) : AccessibilityNodeProvider() {
+/** [owner]: the view the nodes are told of by: the ComposeView, or the window of a popup or dialog, whose node is [top]. */
+internal class AndroidComposeViewAccessibilityDelegateCompat(private val view: ComposeView, private val owner: android.view.View = view, var top: Int = 0) : AccessibilityNodeProvider() {
     internal val manager = view.context.getSystemService(AccessibilityManager::class.java)
     private var services: List<AccessibilityServiceInfo>? = null
     private val enabledServices get() = services ?: manager.getEnabledAccessibilityServiceList(AccessibilityServiceInfo.FEEDBACK_ALL_MASK).also { services = it }
     /** A real service is on. UiAutomation doesn't count: it isn't in the list. Looking at the tree works without this. */
     val isEnabled get() = forceServicesForTesting || manager.isEnabled && enabledServices.isNotEmpty()
     var forceServicesForTesting = false
-    private val stateListener = AccessibilityManager.AccessibilityStateChangeListener { services = null; view.accessibilityChanged(); if (it) view.invalidate() }
+    private val stateListener = AccessibilityManager.AccessibilityStateChangeListener { services = null; view.accessibilityChanged(); if (it) owner.invalidate() }
     private val touchListener = AccessibilityManager.TouchExplorationStateChangeListener { services = null; view.accessibilityChanged() }
     /** Android 13 also says when one service takes another's place; the object is made only there. */
     private val servicesListener: Any? = if (android.os.Build.VERSION.SDK_INT >= 33) AccessibilityManager.AccessibilityServicesStateChangeListener { services = null; view.accessibilityChanged() } else null
     init {
-        view.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+        owner.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
             override fun onViewAttachedToWindow(v: View) { services = null; manager.addAccessibilityStateChangeListener(stateListener); manager.addTouchExplorationStateChangeListener(touchListener)
                 if (android.os.Build.VERSION.SDK_INT >= 33) manager.addAccessibilityServicesStateChangeListener(servicesListener as AccessibilityManager.AccessibilityServicesStateChangeListener)
             }
             override fun onViewDetachedFromWindow(v: View) {
-                view.removeCallbacks(checker); checking = false
+                owner.removeCallbacks(checker); checking = false
                 manager.removeAccessibilityStateChangeListener(stateListener); manager.removeTouchExplorationStateChangeListener(touchListener)
                 if (android.os.Build.VERSION.SDK_INT >= 33) manager.removeAccessibilityServicesStateChangeListener(servicesListener as AccessibilityManager.AccessibilityServicesStateChangeListener)
             }
@@ -209,7 +210,7 @@ internal class AndroidComposeViewAccessibilityDelegateCompat(private val view: C
         if (!isEnabled || checking) return
         checking = true
         // boundsUpdatesEventLoop: at once after a quiet time, then at most once in the interval.
-        view.postDelayed(checker, max(0L, lastCheck + SendRecurringAccessibilityEventsIntervalMillis - SystemClock.uptimeMillis()))
+        owner.postDelayed(checker, max(0L, lastCheck + SendRecurringAccessibilityEventsIntervalMillis - SystemClock.uptimeMillis()))
     }
     private var lastCheck = 0L
     private val checker = Runnable { checking = false; lastCheck = SystemClock.uptimeMillis(); if (isEnabled) checkForSemanticsChanges() }
@@ -220,7 +221,7 @@ internal class AndroidComposeViewAccessibilityDelegateCompat(private val view: C
         if (!stale && root != null) return
         stale = false
         val w = view.readSemantics() ?: return
-        root = Parser(w).read()
+        root = Parser(w).read(top, if (owner === view) view.windowNodes else emptyList())
         current = uncovered(root!!)
         setTraversalValues()
     }
@@ -234,9 +235,12 @@ internal class AndroidComposeViewAccessibilityDelegateCompat(private val view: C
         private fun s(): String? { val c = n(); if (c < 0) return null; val a = CharArray(c) { w.get(i + it).toChar() }; i += c; return String(a) }
         private fun r(o: Rect) { o.set(n(), n(), n(), n()) }
         private fun axis(): AxisRange? { val has = b(); val a = AxisRange(f(), f(), b()); return if (has) a else null }
-        fun read(): Node {
+        /** [top]: only that node and what is in it, as the root; [apart]: nodes that are told of elsewhere. */
+        fun read(top: Int, apart: List<Int>): Node {
             var root: Node? = null; var k = 0
             while (i < end) { val x = node(); x.order = k++; if (x.parent == null) root = x }
+            for (id in apart) all[id]?.let { x -> x.parent?.let { kids[it.id]?.remove(x) } }
+            all[top]?.let { x -> x.parent = null; root = x }
             for (x in all.values) x.children = withFakes(x, kids[x.id] ?: emptyList())
             return root!!
         }
@@ -427,8 +431,8 @@ internal class AndroidComposeViewAccessibilityDelegateCompat(private val view: C
         val (node, bounds) = current[virtualViewId] ?: return null
         if (node.sensitiveData && !isRequestFromTool) return null
         val info = AccessibilityNodeInfo.obtain()
-        if (virtualViewId == HOST_VIEW_ID) info.setParent(view.parentForAccessibility as? View) else info.setParent(view, virtualId(node.parent!!))
-        info.setSource(view, virtualViewId)
+        if (virtualViewId == HOST_VIEW_ID) info.setParent(owner.parentForAccessibility as? View) else info.setParent(owner, virtualId(node.parent!!))
+        info.setSource(owner, virtualViewId)
         info.setBoundsInScreen(Rect().also { toScreen(RectF(bounds)).round(it) })
         if (Build.VERSION.SDK_INT >= 34) info.isAccessibilityDataSensitive = node.sensitiveData
         populate(virtualViewId, info, node)
@@ -481,7 +485,7 @@ internal class AndroidComposeViewAccessibilityDelegateCompat(private val view: C
         var order = 0
         for (c in n.children) if (current.indexOfKey(c.id) >= 0) {
             val holder = if (c.nativeView >= 0) view.holders[c.nativeView] else null
-            if (holder != null) info.addChild(holder) else if (isRequestFromTool || !c.sensitiveData) info.addChild(view, c.id)
+            if (holder != null) info.addChild(holder) else if (isRequestFromTool || !c.sensitiveData) info.addChild(owner, c.id)
             drawingOrder[c.id] = order++
         }
         if (id == accessibilityFocused) { info.isAccessibilityFocused = true; info.addAction(AccessibilityAction.ACTION_CLEAR_ACCESSIBILITY_FOCUS) }
@@ -569,7 +573,7 @@ internal class AndroidComposeViewAccessibilityDelegateCompat(private val view: C
             for (l in n.customActions) info.add(ids[l]!!, l)
         }
         info.isScreenReaderFocusable = n.isScreenReaderFocusable
-        before[id]?.let { b -> val h = holderOf(b); if (h != null) info.setTraversalBefore(h) else info.setTraversalBefore(view, b) }
+        before[id]?.let { b -> val h = holderOf(b); if (h != null) info.setTraversalBefore(h) else info.setTraversalBefore(owner, b) }
         after[id]?.let { a -> holderOf(a)?.let { info.setTraversalAfter(it) } }
         n.accessibilityClassName?.let { info.className = it }
     }
@@ -612,9 +616,9 @@ internal class AndroidComposeViewAccessibilityDelegateCompat(private val view: C
             val n = current.valueAt(i).first
             if (n.nativeView < 0 || view.holders[n.nativeView] !== holder) continue
             if (isEnabled) info.isVisibleToUser = false       // so that TalkBack goes to the view inside; UIAutomator still finds it
-            info.setParent(view, virtualId(n.parent!!))
-            before[n.id]?.let { b -> val h = holderOf(b); if (h != null) info.setTraversalBefore(h) else info.setTraversalBefore(view, b) }
-            after[n.id]?.let { a -> val h = holderOf(a); if (h != null) info.setTraversalAfter(h) else info.setTraversalAfter(view, a) }
+            info.setParent(owner, virtualId(n.parent!!))
+            before[n.id]?.let { b -> val h = holderOf(b); if (h != null) info.setTraversalBefore(h) else info.setTraversalBefore(owner, b) }
+            after[n.id]?.let { a -> val h = holderOf(a); if (h != null) info.setTraversalAfter(h) else info.setTraversalAfter(owner, a) }
         }
     }
     private val drawingOrder = HashMap<Int, Int>()
@@ -748,7 +752,7 @@ internal class AndroidComposeViewAccessibilityDelegateCompat(private val view: C
             android.R.id.accessibilityActionScrollUp, android.R.id.accessibilityActionScrollRight, android.R.id.accessibilityActionScrollLeft -> scroll(n, action)
             android.R.id.accessibilityActionSetProgress -> arguments != null && arguments.containsKey(AccessibilityNodeInfo.ACTION_ARGUMENT_PROGRESS_VALUE) &&
                 run(SetProgress, arguments.getFloat(AccessibilityNodeInfo.ACTION_ARGUMENT_PROGRESS_VALUE))
-            AccessibilityNodeInfo.ACTION_FOCUS -> { if (view.isInTouchMode) view.requestFocusFromTouch(); run(RequestFocus) }
+            AccessibilityNodeInfo.ACTION_FOCUS -> { if (view.isInTouchMode) owner.requestFocusFromTouch(); run(RequestFocus) }
             AccessibilityNodeInfo.ACTION_CLEAR_FOCUS -> if (n.focused == 1) { view.mine { Bridge.clearFocus() }; true } else false
             AccessibilityNodeInfo.ACTION_SET_TEXT -> run(SetText, text = arguments?.getCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE)?.toString() ?: "")
             AccessibilityNodeInfo.ACTION_EXPAND -> run(Expand)
@@ -828,13 +832,13 @@ internal class AndroidComposeViewAccessibilityDelegateCompat(private val view: C
     private fun requestAccessibilityFocus(id: Int): Boolean {
         if (!isTouchExplorationEnabled || accessibilityFocused == id) return false
         if (accessibilityFocused != InvalidId) send(accessibilityFocused, AccessibilityEvent.TYPE_VIEW_ACCESSIBILITY_FOCUS_CLEARED)
-        accessibilityFocused = id; view.invalidate()
+        accessibilityFocused = id; owner.invalidate()
         send(id, AccessibilityEvent.TYPE_VIEW_ACCESSIBILITY_FOCUSED)
         return true
     }
     private fun clearAccessibilityFocus(id: Int): Boolean {
         if (accessibilityFocused != id) return false
-        accessibilityFocused = InvalidId; view.invalidate()
+        accessibilityFocused = InvalidId; owner.invalidate()
         send(id, AccessibilityEvent.TYPE_VIEW_ACCESSIBILITY_FOCUS_CLEARED)
         return true
     }
@@ -933,11 +937,11 @@ internal class AndroidComposeViewAccessibilityDelegateCompat(private val view: C
 
     private fun event(id: Int, type: Int): AccessibilityEvent {
         val e = AccessibilityEvent.obtain(type)
-        e.isEnabled = true; e.className = ClassName; e.packageName = view.context.packageName; e.setSource(view, id)
+        e.isEnabled = true; e.className = ClassName; e.packageName = view.context.packageName; e.setSource(owner, id)
         current[id]?.let { e.isPassword = it.first.password }
         return e
     }
-    private fun send(e: AccessibilityEvent) { if (isEnabled) view.parent?.requestSendAccessibilityEvent(view, e) }
+    private fun send(e: AccessibilityEvent) { if (isEnabled) owner.parent?.requestSendAccessibilityEvent(owner, e) }
     private fun send(id: Int, type: Int, change: Int? = null, description: String? = null) {
         if (id == InvalidId || !isEnabled) return
         val e = event(id, type); change?.let { e.contentChangeTypes = it }; description?.let { e.contentDescription = it }; send(e)

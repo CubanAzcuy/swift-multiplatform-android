@@ -44,6 +44,7 @@ import java.util.concurrent.Executors
 class AndroidTextContextMenuToolbarProvider(private val view: ComposeView) {
     private var mode: ActionMode? = null
     private var rect = RectF()
+    private var origin = 0 to 0
     private var items = 0
     private var extra = emptyList<String>()
     /** Asked for, also when Android or a choice from the menu closed it since. */
@@ -56,7 +57,8 @@ class AndroidTextContextMenuToolbarProvider(private val view: ComposeView) {
         val s = view.mine { Bridge.imeText() }; val st = view.mine { Bridge.imeState() }
         val changed = s != text || st.selMin != min || st.selMax != max
         text = s; min = st.selMin; max = st.selMax
-        if (!wanted) { wanted = true; mode = view.startActionMode(callback, ActionMode.TYPE_FLOATING); classify() }
+        if (!wanted) { wanted = true; // In the window that has the field, or it would be under a dialog. The rectangle is told in that window's view.
+            origin = view.inputOrigin; mode = view.inputView.startActionMode(callback, ActionMode.TYPE_FLOATING); classify() }
         else mode?.let { if (changed) { classify(); it.invalidate() } else it.invalidate(); if (moved) it.invalidateContentRect() }
     }
     fun hide() { wanted = false; mode?.finish(); mode = null }
@@ -66,7 +68,10 @@ class AndroidTextContextMenuToolbarProvider(private val view: ComposeView) {
         override fun onPrepareActionMode(m: ActionMode, menu: Menu): Boolean = fill(menu)
         override fun onActionItemClicked(m: ActionMode, item: MenuItem) = false
         override fun onDestroyActionMode(m: ActionMode) { if (mode === m) mode = null }
-        override fun onGetContentRect(m: ActionMode, v: View?, out: Rect) = out.set(rect.left.toInt(), rect.top.toInt(), rect.right.toInt(), rect.bottom.toInt())
+        override fun onGetContentRect(m: ActionMode, v: View?, out: Rect) {
+            val (x, y) = origin
+            out.set(rect.left.toInt() - x, rect.top.toInt() - y, rect.right.toInt() - x, rect.bottom.toInt() - y)
+        }
     }
     private var filled: List<Any?>? = null
     private fun fill(menu: Menu): Boolean {
