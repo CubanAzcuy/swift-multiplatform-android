@@ -87,6 +87,9 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
     }
     /** Ends the content here; it starts again at the next layout. */
     fun disposeComposition() = end()
+    /** AbstractComposeView.showLayoutBounds: a red line around every layout node. */
+    var showLayoutBounds: Boolean = false
+        set(value) { field = value; if (started) mine { Bridge.showLayoutBounds(value) } }
     /** AbstractComposeView.createComposition: composes now rather than at the first measure or layout. */
     fun createComposition() {
         check(isAttachedToWindow) { "createComposition requires the View to be attached to a window" }
@@ -327,6 +330,7 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
             Bridge.start(number, screen, models, Bridge.text, savedState ?: tree); savedState = null
             Bridge.lifecycle(lifecycle); insetsListener.send(); updatePosition(true)
             contentCapture?.setStarted(lifecycle >= 2)
+            if (showLayoutBounds) Bridge.showLayoutBounds(true)
         }
         wanted = true; holdUntilCommitted(); invalidate()
     }

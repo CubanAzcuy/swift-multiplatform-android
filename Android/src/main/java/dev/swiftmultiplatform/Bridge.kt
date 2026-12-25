@@ -115,6 +115,8 @@ object Bridge {
     /** The activity's window in the ComposeView's pixels, where popups and dialogs go into windows; all 0: they are drawn inside. */
     @JvmStatic external fun overlayArea(x: Int, y: Int, width: Int, height: Int)
     @JvmStatic external fun touchedBeyondWindows()
+    @JvmStatic external fun showLayoutBounds(on: Boolean)
+    @JvmStatic fun view(number: Int): Any? = views[number]
     @JvmStatic external fun positionChanged(windowX: Int, windowY: Int, screenX: Int, screenY: Int, windowWidth: Int, windowHeight: Int, a: Float, b: Float, c: Float, d: Float)
     @JvmStatic fun recommendedTimeout(ms: Int, flags: Int) = host?.accessibility?.manager?.getRecommendedTimeoutMillis(ms, flags) ?: ms
     @JvmStatic external fun canGoBack(): Boolean
