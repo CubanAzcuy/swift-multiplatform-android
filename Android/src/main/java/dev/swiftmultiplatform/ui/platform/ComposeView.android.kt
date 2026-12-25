@@ -239,7 +239,12 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
         if (c.layoutDirection == LAYOUT_DIRECTION_RTL) f = f or 2
         if (hasWindowFocus() || !isAttachedToWindow) f = f or 4
         if (m.isEnabled && m.isTouchExplorationEnabled) f = f or 8
-        if (m.isEnabled && !m.isTouchExplorationEnabled) f = f or 16
+        // AccessibilityServiceStateProvider.android.kt: Switch Access and Voice Access, told by name from Android 13 on.
+        if (m.isEnabled && Build.VERSION.SDK_INT >= 33) {
+            val names = m.getEnabledAccessibilityServiceList(android.accessibilityservice.AccessibilityServiceInfo.FEEDBACK_GENERIC).mapNotNull { it.settingsActivityName }
+            if (names.any { it.contains("SwitchAccess", ignoreCase = true) }) f = f or 16
+            if (names.any { it.contains("VoiceAccess", ignoreCase = true) }) f = f or (1 shl 20)
+        }
         if (!android.animation.ValueAnimator.areAnimatorsEnabled()) f = f or 32
         if (Build.VERSION.SDK_INT >= 31 && c.fontWeightAdjustment in 1..1000) f = f or 64
         if (android.provider.Settings.System.getInt(context.contentResolver, android.provider.Settings.System.TEXT_SHOW_PASSWORD, 1) != 0) f = f or 256
@@ -289,6 +294,8 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
     /** Compose's InputModeManager follows this. */
     private val touchMode = android.view.ViewTreeObserver.OnTouchModeChangeListener { sendWindow() }
     private fun sendWindow(w: Int = width, h: Int = height) { if (started && w > 0 && h > 0) mine { writeWindow(w, h); Bridge.update() } }
+    /** An accessibility service came or went: the window's words say which run. */
+    internal fun accessibilityChanged() = sendWindow()
     override fun onConfigurationChanged(c: android.content.res.Configuration) {
         super.onConfigurationChanged(c); sendWindow()
         // enableEdgeToEdge's own listener puts the phone's theme back on a turn; what the app chose comes after it.
@@ -978,6 +985,8 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
             9 -> { darkBarIcons = a != 0; applyBarIcons() }
             18 -> keepScreenOn = a != 0
             20 -> try { playSoundEffect(android.view.SoundEffectConstants.CLICK) } catch (_: android.os.DeadObjectException) {}
+            // TimePicker.android.kt's TimeInputErrorHandlerImpl.
+            29 -> context.getSystemService(android.media.AudioManager::class.java).playSoundEffect(android.media.AudioManager.FX_KEYPRESS_INVALID, 0.5f)
             // RectListNode.swift: the system's own list, without what others have put there.
             21 -> if (Build.VERSION.SDK_INT >= 29) systemGestureExclusionRects = systemGestureExclusionRects + Rect(a, b, c, d)
             22 -> if (Build.VERSION.SDK_INT >= 29) systemGestureExclusionRects = systemGestureExclusionRects - Rect(a, b, c, d)

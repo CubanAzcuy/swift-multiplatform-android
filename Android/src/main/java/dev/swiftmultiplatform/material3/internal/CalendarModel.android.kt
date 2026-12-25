@@ -45,6 +45,7 @@ internal object CalendarModelImpl {
             DecimalFormatSymbols.getInstance(locale).zeroDigit.toString(),
             DayOfWeek.entries.joinToString("|") { it.getDisplayName(TextStyle.FULL_STANDALONE, locale) },
             DayOfWeek.entries.joinToString("|") { it.getDisplayName(TextStyle.NARROW_STANDALONE, locale) },
+            DecimalFormatSymbols.getInstance(locale).groupingSeparator.toString(),
         ).joinToString("\n")
     }
 
