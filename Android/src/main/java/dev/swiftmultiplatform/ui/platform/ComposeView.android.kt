@@ -131,10 +131,22 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
     internal inline fun <T> mine(block: () -> T): T = Bridge.on(this, block)
     override fun dispatchHoverEvent(e: MotionEvent): Boolean = mine {
         if (accessibility.dispatchHoverEvent(e)) return@mine true
-        if (started && e.getToolType(0) == MotionEvent.TOOL_TYPE_MOUSE) Bridge.mouse(if (e.actionMasked == MotionEvent.ACTION_HOVER_EXIT) 2 else 1, e.x, e.y, 0f, 0f, 0f, 0f)
+        if (started && e.getToolType(0) == MotionEvent.TOOL_TYPE_MOUSE) {
+            val exit = e.actionMasked == MotionEvent.ACTION_HOVER_EXIT
+            motionEventAdapter.hover = android.graphics.PointF(e.x, e.y)
+            // AndroidComposeView: Android sends an exit right before a press too. It waits, and a press that follows drops it.
+            if (exit && e.x >= 0 && e.x <= width && e.y >= 0 && e.y <= height) {
+                if (e.buttonState == 0) { hoverExit?.let(::removeCallbacks); hoverExit = hoverGone(e.x, e.y).also { postDelayed(it, 8) } }
+            } else { sendHoverExit(); Bridge.mouse(if (exit) 2 else 1, e.x, e.y, 0f, 0f, 0f, 0f) }
+        }
         super.dispatchHoverEvent(e)
     }
+    private var hoverExit: Runnable? = null
+    private fun hoverGone(x: Float, y: Float) = Runnable { hoverExit = null; if (started) mine { Bridge.mouse(2, x, y, 0f, 0f, 0f, 0f) } }
+    /** Sends an exit that still waits, at once. */
+    private fun sendHoverExit() { hoverExit?.let { removeCallbacks(it); it.run() } }
     override fun onGenericMotionEvent(e: MotionEvent): Boolean = mine {
+        if (e.actionMasked != MotionEvent.ACTION_SCROLL) sendHoverExit() else hoverExit?.let { removeCallbacks(it); hoverExit = null }
         if (started && e.actionMasked == MotionEvent.ACTION_SCROLL && e.isFromSource(android.view.InputDevice.SOURCE_ROTARY_ENCODER)) {
             val c = android.view.ViewConfiguration.get(context)
             if (Bridge.mouse(3, e.deviceId.toFloat(), 0f, 0f, e.getAxisValue(MotionEvent.AXIS_SCROLL), c.scaledHorizontalScrollFactor, c.scaledVerticalScrollFactor)) return@mine true
@@ -145,8 +157,18 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
         }
         super.onGenericMotionEvent(e)
     }
+    private val indirectPointers by lazy { dev.swiftmultiplatform.ui.input.indirect.IndirectPointers(this) }
+    override fun dispatchGenericMotionEvent(e: MotionEvent): Boolean {
+        if (started && isAttachedToWindow && e.actionMasked != MotionEvent.ACTION_SCROLL && e.isFromSource(android.view.InputDevice.SOURCE_TOUCH_NAVIGATION)) {
+            mine { indirectPointers.dispatch(e) }
+            return true
+        }
+        return super.dispatchGenericMotionEvent(e)
+    }
     override fun onResolvePointerIcon(e: MotionEvent, pointerIndex: Int): android.view.PointerIcon? = mine {
-        val type = if (!started) 0 else when (val icon = Bridge.pointerIcon(e.getX(pointerIndex), e.getY(pointerIndex))) {
+        val tool = e.getToolType(pointerIndex)
+        val stylus = tool == MotionEvent.TOOL_TYPE_STYLUS || tool == MotionEvent.TOOL_TYPE_ERASER
+        val type = if (!started) 0 else when (val icon = Bridge.pointerIcon(e.getX(pointerIndex), e.getY(pointerIndex), stylus)) {
             1 -> android.view.PointerIcon.TYPE_TEXT; 2 -> android.view.PointerIcon.TYPE_HAND; 3 -> android.view.PointerIcon.TYPE_CROSSHAIR; 0 -> 0; else -> icon
         }
         if (type != 0) android.view.PointerIcon.getSystemIcon(context, type) else super.onResolvePointerIcon(e, pointerIndex)
@@ -166,7 +188,20 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
     fun unhost(id: Int) { val h = holders[id] ?: return; if (h.hasFocus()) h.clearFocus(); holders.remove(id); h.removeAllViews(); natives.removeView(h) }
     /** The touch that Swift is being told about. */
     private var touching: MotionEvent? = null
-    fun touchView(id: Int, cancel: Boolean): Boolean { val h = holders[id] ?: return false; return h.touch(touching ?: return false, cancel) }
+    fun touchView(id: Int, cancel: Boolean): Boolean {
+        val h = holders[id] ?: return false
+        touching?.let { return h.touch(it, cancel) }
+        if (!cancel) return false
+        // Cancelled outside a touch, a view that leaves the content for one (emptyCancelMotionEventScope).
+        val now = android.os.SystemClock.uptimeMillis()
+        val e = MotionEvent.obtain(now, now, MotionEvent.ACTION_CANCEL, 0f, 0f, 0)
+        e.source = android.view.InputDevice.SOURCE_UNKNOWN
+        return h.touch(e, true).also { e.recycle() }
+    }
+    fun motionEvent(time: Long, dx: Float, dy: Float, cancel: Boolean): MotionEvent? {
+        val t = touching?.takeIf { it.eventTime == time } ?: return null
+        return MotionEvent.obtain(t).apply { offsetLocation(dx, dy); if (cancel) action = MotionEvent.ACTION_CANCEL }
+    }
     /** A native view took the focus: a Swift text field gives it up. */
     override fun requestChildFocus(child: View, focused: View) { if (started) mine { if (Bridge.hasField()) Bridge.clearFocus() }; super.requestChildFocus(child, focused) }
     /** A field of this view gives up the focus when another view takes it. */
@@ -917,10 +952,14 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
     override fun canScrollVertically(direction: Int) = !downX.isNaN() && mine { accessibility.canScroll(true, direction, downX, downY) }
     override fun onTouchEvent(e: MotionEvent): Boolean {
         if (e.actionMasked == MotionEvent.ACTION_DOWN) { downX = e.x; downY = e.y }
+        hoverExit?.let { if (e.actionMasked != MotionEvent.ACTION_DOWN || e.getToolType(0) != MotionEvent.TOOL_TYPE_MOUSE) sendHoverExit() else { removeCallbacks(it); hoverExit = null } }
         touching = e
-        if (started && mine { motionEventAdapter.send(e) }) parent?.requestDisallowInterceptTouchEvent(true)
+        // AndroidComposeView.dispatchTouchEvent: a parent view may not take over what moves here, and a touch that nothing here
+        // listens to is for the views behind.
+        val result = if (started) mine { motionEventAdapter.send(e) } else 0
         touching = null
-        return true
+        if (result and 2 != 0) parent?.requestDisallowInterceptTouchEvent(true)
+        return result and 1 != 0
     }
 }
 

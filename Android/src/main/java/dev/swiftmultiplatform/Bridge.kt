@@ -125,7 +125,12 @@ object Bridge {
     }
     @JvmStatic external fun frame(buffer: ByteBuffer, nanos: Long): Int
     @JvmStatic external fun copy(buffer: ByteBuffer): Int
-    @JvmStatic external fun touch(action: Int, changed: Int, count: Int, uptime: Long): Boolean
+    @JvmStatic external fun indirect(action: Int, changed: Int, count: Int, uptime: Long, axis: Int): Boolean
+    @JvmStatic external fun moveFocus(forward: Boolean)
+    /** `phase`: PanStart, PanMove, PanEnd, ScaleStart, ScaleChange, ScaleEnd. Pixels. True if something used it. */
+    @JvmStatic external fun trackpad(phase: Int, x: Float, y: Float, panX: Float, panY: Float, scale: Float, uptime: Long): Boolean
+    /** Bit 0: something here takes the gesture. Bit 1: something here moved with a finger. */
+    @JvmStatic external fun touch(action: Int, changed: Int, count: Int, uptime: Long): Int
     fun writeWindow(w: Int, h: Int, density: Float, fontScale: Float, flags: Int, dialogWidth: Int, folds: IntArray, touch: IntArray) {
         words.put(6, folds.size / 5); for (i in folds.indices) words.put(7 + i, folds[i])
         for (i in touch.indices) words.put(7 + folds.size + i, touch[i])
@@ -148,7 +153,7 @@ object Bridge {
     /** A mouse's wheel (0, with the turn and Android's pixels per notch) or where it hovers (1, and 2 when it leaves). */
     @JvmStatic external fun mouse(kind: Int, x: Float, y: Float, h: Float, v: Float, hf: Float, vf: Float): Boolean
     /** 1 text, 2 hand, 3 crosshair, 0 nothing special. */
-    @JvmStatic external fun pointerIcon(x: Float, y: Float): Int
+    @JvmStatic external fun pointerIcon(x: Float, y: Float, stylus: Boolean): Int
     @JvmStatic external fun imeEdit(op: Int, a: Int, b: Int, text: String?): Boolean
     /** Leaves what a CursorAnchorInfo is built from in [words]; returns how many words. */
     @JvmStatic external fun cursorAnchor(): Int
@@ -312,6 +317,14 @@ object Bridge {
     @JvmStatic fun removeView(id: Int) { host?.unhost(id) }
     @JvmStatic fun measureView(id: Int, minW: Int, maxW: Int, minH: Int, maxH: Int): Long = host?.holders?.get(id)?.measureFor(minW, maxW, minH, maxH) ?: 0
     @JvmStatic fun touchView(id: Int, cancel: Boolean): Boolean = host?.touchView(id, cancel) ?: false
+    @JvmStatic fun viewHasFocusable(id: Int): Boolean = host?.holders?.get(id)?.view?.hasFocusable() ?: false
+    @JvmStatic fun viewRequestFocus(id: Int, direction: Int): Boolean = host?.holders?.get(id)?.requestInteropFocus(direction) ?: false
+    @JvmStatic fun viewClearFocus(id: Int) { val v = host?.holders?.get(id)?.view ?: return; if (v.hasFocus() || v.isFocused) v.clearFocus() }
+    @JvmStatic fun viewLifecycle(id: Int, state: Int) { host?.holders?.get(id)?.lifecycle(state) }
+    /** isComposeRootInScrollableContainer: a press waits before it shows. */
+    @JvmStatic fun delaysPressedState(): Boolean = generateSequence(host?.parent) { it.parent }.any { (it as? android.view.ViewGroup)?.shouldDelayChildPressedState() == true }
+    /** The touch Swift is being told about, moved by [dx], [dy] (PointerInteropUtils); null once it is over. */
+    @JvmStatic fun motionEvent(time: Long, dx: Float, dy: Float, cancel: Boolean): MotionEvent? = host?.motionEvent(time, dx, dy, cancel)
     @JvmStatic fun saveView(id: Int): ByteArray? {
         val v = host?.holders?.get(id)?.view ?: return null
         val all = SparseArray<android.os.Parcelable>(); v.saveHierarchyState(all)
@@ -328,7 +341,8 @@ object Bridge {
     @JvmStatic external fun viewDisallowsIntercept(id: Int, disallow: Boolean)
     @JvmStatic external fun viewIntoView(id: Int, left: Int, top: Int, right: Int, bottom: Int)
     /** Before or after the view scrolled. What Compose took, the x in the upper half. */
-    @JvmStatic external fun viewScroll(id: Int, before: Boolean, usedX: Int, usedY: Int, dx: Int, dy: Int): Long
+    @JvmStatic external fun viewScroll(id: Int, before: Boolean, usedX: Int, usedY: Int, dx: Int, dy: Int, touch: Boolean): Long
+    @JvmStatic external fun viewFocus(id: Int, gained: Boolean)
     @JvmStatic external fun viewFling(id: Int, before: Boolean, consumed: Boolean, vx: Float, vy: Float)
 
     @JvmStatic fun requestFrame(view: Int) { views[view]?.swiftWantsFrame() }
