@@ -520,7 +520,7 @@ object Bridge {
             var i = HEADER
             while (i < size) {
                 out.add(i)
-                i += 3 + when (get(i)) { 1, 10 -> 2; 2, 6 -> 1; 3 -> 4; 4, 5, 8, 9 -> 1 + get(i + 3); else -> 5 }
+                i += 3 + when (get(i)) { 1, 10 -> 2; 2, 6 -> 1; 3 -> 4; 4, 5, 8, 9, 11 -> 1 + get(i + 3); else -> 5 }
             }
             out.toIntArray()
         }
@@ -597,12 +597,14 @@ object Bridge {
                 4 -> set(FontFeatureSpan(e.string(r + 3)), a, b)
                 5 -> set(LocaleSpan(android.os.LocaleList.forLanguageTags(e.string(r + 3))), a, b)
                 6 -> set(RelativeSizeSpan(e.float(r + 3)), a, b)
+                // Count, then kind, tile modes, alpha, four places, the number of stops, colours, stops.
                 8 -> {
-                    val n = e[r + 8]
-                    set(ShaderBrushSpan(e[r + 4], e[r + 5], e.float(r + 6), FloatArray(4) { e.float(r + 9 + it) },
-                        IntArray(n) { e[r + 13 + it] }, FloatArray(n) { e.float(r + 13 + n + it) },
-                        if (e[r + 4] == 3) AndroidImageBitmaps[e[r + 13]] else null), a, b)
+                    val n = e[r + 11]
+                    set(ShaderBrushSpan(e[r + 4], e[r + 5], e.float(r + 6), FloatArray(4) { e.float(r + 7 + it) },
+                        IntArray(n) { e[r + 12 + it] }, FloatArray(n) { e.float(r + 12 + n + it) },
+                        if (e[r + 4] == 3) AndroidImageBitmaps[e[r + 12]] else null), a, b)
                 }
+                11 -> set(RuntimeShaderSpan(e[r + 4], e.float(r + 5)), a, b)
                 9 -> set(DrawStyleSpan(e.float(r + 4), e[r + 5], e[r + 6], e.float(r + 7), if (e[r + 3] > 4) spanEffect(e, intArrayOf(r + 8)) else null), a, b)
                 10 -> { set(ScaleXSpan(e.float(r + 3)), a, b); set(SkewXSpan(e.float(r + 4)), a, b) }
                 7 -> set(PlaceholderSpan(if (e[r + 4] != 0) e.float(r + 3) else sp(e.float(r + 3)), e[r + 4] != 0,

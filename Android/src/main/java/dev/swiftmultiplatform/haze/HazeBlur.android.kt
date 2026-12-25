@@ -8,6 +8,7 @@ package dev.swiftmultiplatform.haze
 import android.annotation.TargetApi
 import android.content.Context
 import dev.swiftmultiplatform.ui.graphics.AndroidImageBitmaps
+import dev.swiftmultiplatform.ui.graphics.RuntimeShaders
 import android.graphics.*
 import android.graphics.RenderEffect.*
 import android.os.Build
@@ -54,7 +55,7 @@ internal class Haze(val id: Int) {
         var i = 14 + 3 * sources
         val radius = f(i); val noise = f(i + 1); val tile = tileMode(words[i + 2]); val count = words[i + 3]; i += 4
         val local = Matrix().apply { setScale(sx, sy); postTranslate(-l * sx, -t * sy) }
-        fun brush(): Shader? { val n = words[i]; val at = i + 1; i = at + n; return if (n == 0) null else gradient(words, at).apply { setLocalMatrix(local) } }
+        fun brush(): Shader? { val n = words[i]; val at = i + 1; i = at + n; return if (n == 0) null else shader(words, at).apply { addLocalMatrix(local) } }
         class Tint(val kind: Int, val mode: BlendMode, val color: Int, val brush: Shader?, val filter: ColorFilter?)
         val tints = List(count) {
             val kind = words[i]; val mode = modes[words[i + 1]]; i += 2
@@ -125,6 +126,19 @@ internal class Haze(val id: Int) {
         }
         fun tileMode(i: Int) = when (i) { 1 -> Shader.TileMode.REPEAT; 2 -> Shader.TileMode.MIRROR; 3 -> if (Build.VERSION.SDK_INT >= 31) Shader.TileMode.DECAL else Shader.TileMode.CLAMP; else -> Shader.TileMode.CLAMP }
         /** A gradient as Swift writes it, from its command word at [i]. */
+        /** A brush's words as a shader: a gradient or picture, behind its matrix (40) or not, or a RuntimeShader (42). */
+        fun shader(c: IntArray, i: Int): Shader = when (c[i]) {
+            40 -> shader(c, i + 7).also { s ->
+                fun g(k: Int) = Float.fromBits(c[k])
+                s.addLocalMatrix(Matrix().apply { setValues(floatArrayOf(g(i + 1), g(i + 3), g(i + 5), g(i + 2), g(i + 4), g(i + 6), 0f, 0f, 1f)) })
+            }
+            42 -> if (Build.VERSION.SDK_INT >= 33) RuntimeShaders.read(c, i + 2) { shader(c, it) } else RuntimeShaders.nothing
+            else -> gradient(c, i)
+        }
+        /** [more] applied after the shader's own local matrix. */
+        fun Shader.addLocalMatrix(more: Matrix) {
+            val own = Matrix(); getLocalMatrix(own); own.postConcat(more); setLocalMatrix(own)
+        }
         fun gradient(c: IntArray, i: Int): Shader {
             fun g(k: Int) = Float.fromBits(c[k])
             // A picture (a progressive blur's mask): tiles, none, its number, where it starts, the size of its pixel.
@@ -152,6 +166,14 @@ internal class Haze(val id: Int) {
                     0 -> { val x = g(i + 1); val y = g(i + 2); val m = tileMode(c[i + 3]); i += 4; if (x > 0 || y > 0) createBlurEffect(x, y, m) else null }
                     1 -> { i += 3; createOffsetEffect(g(i - 2), g(i - 1)) }
                     3 -> { val from = i + 2; i = from + c[i + 1]; if (Build.VERSION.SDK_INT >= 33) progressiveLayerEffect(c, from) else null }
+                4 -> {      // createRuntimeShaderEffect: the content's uniform name, then the shader's words
+                    var at = i + 2; i = at + c[i + 1]
+                    val n = c[at]; val name = String(CharArray(n) { c[at + 1 + it].toChar() }); at += 1 + n
+                    val shader = if (Build.VERSION.SDK_INT >= 33) shader(c, at) as? android.graphics.RuntimeShader else null
+                    if (Build.VERSION.SDK_INT >= 33 && shader != null) try { createRuntimeShaderEffect(shader, name) } catch (e: IllegalArgumentException) {
+                        android.util.Log.e("SwiftMultiplatform", "RuntimeShader effect: ${e.message}"); null
+                    } else null
+                }
                     else -> { val from = i + 1; i += 21; createColorFilterEffect(ColorMatrixColorFilter(FloatArray(20) { g(from + it) })) }
                 }
                 if (next != null) e = e?.let { createChainEffect(next, it) } ?: next
@@ -168,7 +190,7 @@ internal class Haze(val id: Int) {
                 0 -> fastLinearEffect(most, g(9), g(10), g(5), g(6), g(7), g(8), w, h, decal)
                 1 -> linearMaskEffect(g(5), g(6), g(7), g(8), most, w, h, decal, sixteen(9), sixteen(25))
                 2 -> radialMaskEffect(g(5), g(6), g(7), most, w, h, decal, sixteen(8), sixteen(24))
-                else -> maskedEffect(most, w, h, gradient(c, at + 6), decal)
+                else -> maskedEffect(most, w, h, shader(c, at + 6), decal)
             }
         }
         private fun progressiveBlurSksl(vertical: Boolean) = """

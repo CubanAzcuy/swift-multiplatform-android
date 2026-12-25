@@ -788,6 +788,7 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
             30 -> i += 3
             40 -> i += 7
             41 -> i += 5
+            42 -> i += 2 + c[i + 1]
             else -> error("command ${c[i]}")
         }
         before?.let { drop(l, it) }
@@ -850,6 +851,7 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
             5 -> { Bridge.layouts.remove(w.get(i + 1)); Bridge.tops.delete(w.get(i + 1)); Bridge.cuts.delete(w.get(i + 1)); i += 2 }
             7 -> { Bridge.pictures.remove(w.get(i + 1)); i += 2 }
             10 -> { dev.swiftmultiplatform.foundation.OverscrollEffects.remove(w.get(i + 1)); i += 2 }
+            12 -> { dev.swiftmultiplatform.ui.graphics.RuntimeShaders.free(w.get(i + 1)); i += 2 }
             8 -> { val n = w.get(i + 1); c = IntArray(n + 1) { w.get(i + 1 + it) }; readPath(0); free = Path(path); i += 2 + n }
             6 -> { val from = i + 2; roots = IntArray(w.get(i + 1)) { w.get(from + it) }; i = from + roots.size }
             60 -> { val from = i + 2; val n = w.get(i + 1) * dev.swiftmultiplatform.ui.window.WindowEntry.SIZE; windows.update(IntArray(n) { w.get(from + it) }, drawing); i = from + n }
@@ -1143,6 +1145,12 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
             }
             25 -> { blend = if (c[i + 1] < 0) null else blendModes[c[i + 1]]; paint.blendMode = blend; i += 2 }
             30 -> { textStroke = g(i + 1); textCap = c[i + 2]; textStyled = true; i += 3 }
+            // A RuntimeShader for the next shape, or (not applied) for the text spans that name it.
+            42 -> {
+                val shader = Haze.shader(c, i)
+                if (c[i + 3] != 0) paint.shader = shader
+                i += 2 + c[i + 1]
+            }
             else -> error("command $op at $i")
         }
     }

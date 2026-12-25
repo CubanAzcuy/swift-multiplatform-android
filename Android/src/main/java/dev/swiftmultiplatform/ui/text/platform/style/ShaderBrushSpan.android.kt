@@ -61,3 +61,11 @@ internal class ShaderBrushSpan(private val kind: Int, private val tile: Int, pri
         textPaint.shader = shader
     }
 }
+
+/** A RuntimeShader brush over part of a text, by the number the recording sends it under (RuntimeShaders). */
+internal class RuntimeShaderSpan(private val id: Int, private val alpha: Float) : CharacterStyle(), UpdateAppearance {
+    override fun updateDrawState(textPaint: TextPaint) {
+        if (!alpha.isNaN()) textPaint.alpha = Math.round(alpha.coerceIn(0f, 1f) * 255)
+        textPaint.shader = dev.swiftmultiplatform.ui.graphics.RuntimeShaders[id] ?: dev.swiftmultiplatform.ui.graphics.RuntimeShaders.nothing
+    }
+}
