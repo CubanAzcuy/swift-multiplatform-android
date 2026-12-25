@@ -96,6 +96,17 @@ internal class MotionEventAdapter {
         w.put(e.pointerCount * 5 + 2, java.lang.Float.floatToRawIntBits(handwritingSlop))
         w.put(e.pointerCount * 5 + 3, if (android.os.Build.VERSION.SDK_INT >= 29) e.classification else 0)
         for (i in 0 until e.pointerCount) w.put(e.pointerCount * 5 + 4 + i, e.getPointerId(i))
+        // MotionEvent's historical samples (PointerInputChange.historical): how many, then for each how long before this one and every
+        // finger's place. The newest, if there are more than the buffer takes.
+        var at = e.pointerCount * 6 + 4
+        val each = 1 + e.pointerCount * 2
+        val history = if (action == 2) minOf(e.historySize, (w.capacity() - at - 1) / each) else 0
+        w.put(at++, history)
+        for (h in e.historySize - history until e.historySize) {
+            w.put(at, (e.eventTime - e.getHistoricalEventTime(h)).toInt())
+            for (i in 0 until e.pointerCount) { w.put(at + 1 + i * 2, e.getHistoricalX(i, h).toRawBits()); w.put(at + 2 + i * 2, e.getHistoricalY(i, h).toRawBits()) }
+            at += each
+        }
         val changed = composeId(e.getPointerId(e.actionIndex))
         if (action == 3) ids.clear()
         removeStaleIds(e)
