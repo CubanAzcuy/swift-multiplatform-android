@@ -182,11 +182,17 @@ object Bridge {
     /** As Compose's PlatformSelectionBehaviorsImpl: TextClassifier may not run on the main thread. */
     @JvmStatic fun suggestSelection(text: String, start: Int, end: Int) {
         val h = host ?: return
+        // PlatformSelectionBehaviorsImpl: text in a field or not; 300 ms to make the classifier and 200 for its answer.
+        val type = if (hasField()) android.view.textclassifier.TextClassifier.WIDGET_TYPE_EDITTEXT else android.view.textclassifier.TextClassifier.WIDGET_TYPE_TEXTVIEW
         classifying.execute {
             val r = runCatching {
                 val m = h.context.getSystemService(android.view.textclassifier.TextClassificationManager::class.java)
-                val s = m.createTextClassificationSession(android.view.textclassifier.TextClassificationContext.Builder(h.context.packageName, android.view.textclassifier.TextClassifier.WIDGET_TYPE_EDITTEXT).build())
-                s.suggestSelection(android.view.textclassifier.TextSelection.Request.Builder(text, start, end).setDefaultLocales(android.os.LocaleList.getDefault()).build()).also { s.destroy() }
+                val began = android.os.SystemClock.uptimeMillis()
+                val s = m.createTextClassificationSession(android.view.textclassifier.TextClassificationContext.Builder(h.context.packageName, type).build())
+                val made = android.os.SystemClock.uptimeMillis()
+                val answer = s.suggestSelection(android.view.textclassifier.TextSelection.Request.Builder(text, start, end).setDefaultLocales(android.os.LocaleList.getDefault()).build())
+                s.destroy()
+                answer.takeIf { made - began <= 300 && android.os.SystemClock.uptimeMillis() - made <= 200 }
             }.getOrNull() ?: return@execute
             h.post { if (h.started) on(h) { suggested(r.selectionStartIndex, r.selectionEndIndex) } }
         }
@@ -263,6 +269,7 @@ object Bridge {
     @JvmStatic fun string(name: String): String? {
         // "android:copy" is one of the system's own.
         val system = name.startsWith("android:")
+        if (name == "locales:") return android.os.LocaleList.getDefault().toLanguageTags()
         if (name.startsWith("res:")) return dev.swiftmultiplatform.ui.res.answerResource(context(), name.substring(4))
         if (name.startsWith("calendar:")) return dev.swiftmultiplatform.material3.internal.CalendarModelImpl.answer(context(), name.substring(9))
         val c = context(); val id = c.resources.getIdentifier(if (system) name.substring(8) else name, "string", if (system) "android" else c.packageName)

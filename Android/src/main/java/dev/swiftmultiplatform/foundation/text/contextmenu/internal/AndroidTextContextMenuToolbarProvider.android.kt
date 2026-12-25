@@ -76,7 +76,7 @@ class AndroidTextContextMenuToolbarProvider(private val view: ComposeView) {
         filled = now
         menu.clear()
         var order = 1
-        known?.actions?.firstOrNull()?.let { assist(menu, order++, true, it) }
+        (known?.actions?.firstOrNull() ?: known?.legacy)?.let { assist(menu, order++, true, it) }
         fun edit(bit: Int, id: Int, title: Int) {
             if (items and (1 shl bit) == 0) return
             menu.add(2, id, order++, title).apply { setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS); setOnMenuItemClickListener { if (bit != 3) mode?.finish(); view.mine { Bridge.menu(bit) }; true } }
@@ -91,7 +91,7 @@ class AndroidTextContextMenuToolbarProvider(private val view: ComposeView) {
             menu.add(3, order, order++, r.loadLabel(view.context.packageManager).toString()).apply {
                 setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
                 setOnMenuItemClickListener {
-                    val i = processText().putExtra(Intent.EXTRA_PROCESS_TEXT_READONLY, true).putExtra(Intent.EXTRA_PROCESS_TEXT, text.substring(min, max)).setClassName(r.activityInfo.packageName, r.activityInfo.name)
+                    val i = processText().putExtra(Intent.EXTRA_PROCESS_TEXT_READONLY, items and 1 == 0 && items and 4 == 0).putExtra(Intent.EXTRA_PROCESS_TEXT, text.substring(min, max)).setClassName(r.activityInfo.packageName, r.activityInfo.name)
                     view.context.startActivity(i); mode?.finish(); true
                 }
             }
@@ -115,22 +115,28 @@ class AndroidTextContextMenuToolbarProvider(private val view: ComposeView) {
 
     // What Android recognises in the selection: call, open a map and so on.
     private class Action(val title: CharSequence, val icon: Drawable?, val intent: PendingIntent)
-    private class Classified(val text: String, val min: Int, val max: Int, val actions: List<Action>)
+    /** [legacy]: the one item of a classification that has a label and an intent but no actions. */
+    private class Classified(val text: String, val min: Int, val max: Int, val actions: List<Action>, val legacy: Action?)
     private var classified: Classified? = null
     private val worker by lazy { Executors.newSingleThreadExecutor() }
     private fun classify() {
         if (Build.VERSION.SDK_INT < 28 || min == max || text.isEmpty() || items and 2 == 0) return
         val t = text; val a = min; val b = max; val c = view.context
+        val type = if (view.mine { Bridge.hasField() }) TextClassifier.WIDGET_TYPE_EDITTEXT else TextClassifier.WIDGET_TYPE_TEXTVIEW
         if (classified?.let { it.text == t && it.min == a && it.max == b } == true) return
         worker.execute {
             val r = runCatching {
                 val s = c.getSystemService(TextClassificationManager::class.java)
-                    .createTextClassificationSession(TextClassificationContext.Builder(c.packageName, TextClassifier.WIDGET_TYPE_EDITTEXT).build())
+                    .createTextClassificationSession(TextClassificationContext.Builder(c.packageName, type).build())
                 val k = s.classifyText(TextClassification.Request.Builder(t, a, b).setDefaultLocales(LocaleList.getDefault()).build())
                 s.destroy()
-                Classified(t, a, b, k.actions.mapIndexed { i, x -> Action(x.title, if (i == 0 || x.shouldShowIcon()) x.icon.loadDrawable(c) else null, x.actionIntent) })
+                @Suppress("DEPRECATION")
+                val legacy = k.intent?.takeIf { k.actions.isEmpty() && !k.label.isNullOrEmpty() }?.let {
+                    Action(k.label!!, k.icon, PendingIntent.getActivity(c, k.text.hashCode(), it, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
+                }
+                Classified(t, a, b, k.actions.mapIndexed { i, x -> Action(x.title, if (i == 0 || x.shouldShowIcon()) x.icon.loadDrawable(c) else null, x.actionIntent) }, legacy)
             }.getOrNull() ?: return@execute
-            view.post { classified = r; if (r.actions.isNotEmpty() && r.text == text && r.min == min && r.max == max) mode?.invalidate() }
+            view.post { classified = r; if ((r.actions.isNotEmpty() || r.legacy != null) && r.text == text && r.min == min && r.max == max) mode?.invalidate() }
         }
     }
     private fun assist(menu: Menu, order: Int, first: Boolean, a: Action) {
@@ -139,8 +145,11 @@ class AndroidTextContextMenuToolbarProvider(private val view: ComposeView) {
         if (a.icon != null) item.icon = a.icon
         item.setOnMenuItemClickListener {
             runCatching {
-                if (Build.VERSION.SDK_INT >= 34) a.intent.send(ActivityOptions.makeBasic().setPendingIntentBackgroundActivityStartMode(ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED).toBundle())
-                else a.intent.send()
+                if (Build.VERSION.SDK_INT >= 34) {
+                    @Suppress("DEPRECATION")
+                    val start = if (Build.VERSION.SDK_INT >= 36) ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOW_IF_VISIBLE else ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED
+                    a.intent.send(ActivityOptions.makeBasic().setPendingIntentBackgroundActivityStartMode(start).toBundle())
+                } else a.intent.send()
             }
             true
         }
