@@ -335,6 +335,10 @@ object Bridge {
     /** GraphicsLayer.toImageBitmap */
     @JvmStatic fun layerImage(id: Int, w: Int, h: Int): Int = host?.picture(id, w, h)?.let { AndroidImageBitmaps.keep(it) } ?: 0
     @JvmStatic fun freeImage(id: Int) = AndroidImageBitmaps.free(id)
+    /** `JavaObject.asImageBitmap`: the Bitmap under a number of its own, as `id width height look`; empty for anything else. */
+    @JvmStatic fun keepImage(bitmap: Any?): String = AndroidImageBitmaps.keepForeign(bitmap)
+    /** `ImageBitmap.asAndroidBitmap` */
+    @JvmStatic fun imageObject(id: Int): android.graphics.Bitmap? = AndroidImageBitmaps[id]
     /** Swift's Canvas(image): commands of the frame list, drawn into the bitmap. */
     @JvmStatic fun drawImage(id: Int, commands: IntArray) { host?.drawInto(AndroidImageBitmaps[id] ?: return, commands) }
     @JvmStatic fun decodeImage(request: Int, bytes: ByteArray?, uri: String?, width: Int, height: Int, fit: Int) = AndroidImageBitmaps.decode(context(), request, bytes, uri, width, height, fit)
