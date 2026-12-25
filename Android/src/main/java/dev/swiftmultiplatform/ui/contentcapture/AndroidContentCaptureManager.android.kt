@@ -47,6 +47,8 @@ internal class AndroidContentCaptureManager(private val view: ComposeView) {
     private var showTranslated = false
     private var checking = false
     private var lastCheck = 0L
+    /** Swift's contentVersion when the nodes were last read; null: not yet. */
+    private var seen: Int? = null
     private val checker = Runnable {
         checking = false; lastCheck = SystemClock.uptimeMillis()
         if (session != null && view.isAttachedToWindow) check()
@@ -60,6 +62,7 @@ internal class AndroidContentCaptureManager(private val view: ComposeView) {
         if (started) {
             if (!view.mine { Bridge.contentCaptureEnabled() }) return
             session = view.contentCaptureSession ?: return
+            seen = null
             onFrame()
         } else {
             val s = session ?: return
@@ -82,6 +85,10 @@ internal class AndroidContentCaptureManager(private val view: ComposeView) {
     private fun check() {
         val s = session ?: return
         if (!view.mine { Bridge.contentCaptureEnabled() }) { setStarted(false); return }
+        // As Compose's onSemanticsChange and onLayoutChange: a frame that only draws reads nothing.
+        val version = view.mine { Bridge.contentVersion() }
+        if (version == seen) return
+        seen = version
         val nodes = nodes()
         val here = HashSet<Int>()
         for ((n, parent) in nodes) here += n.id

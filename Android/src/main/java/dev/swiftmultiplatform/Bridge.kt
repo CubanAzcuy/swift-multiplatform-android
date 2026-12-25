@@ -167,6 +167,8 @@ object Bridge {
     @JvmStatic external fun scrollCaptureConsumed(): Float
     /** Swift's ContentCaptureManager.isEnabled. */
     @JvmStatic external fun contentCaptureEnabled(): Boolean
+    /** Changes with every layout, moved layer and change of semantics. */
+    @JvmStatic external fun contentVersion(): Int
     /** The node's credentialRequest: the request and its OutcomeReceiver. */
     @JvmStatic external fun credentialRequest(id: Int): Array<Any>?
     @JvmStatic external fun semanticsAction(id: Int, action: Int, x: Float, y: Float, text: String?): Boolean
