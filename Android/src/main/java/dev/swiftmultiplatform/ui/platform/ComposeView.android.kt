@@ -477,7 +477,9 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
             15 -> i += 1
             17 -> i += 8 + c[i + 7]
             18 -> i += 3 + c[i + 2]
-            19 -> i += 2
+            19 -> i += 3
+            30 -> i += 3
+            31 -> i += 6 + 5 * c[i + 2] + c[i + 3]
             20 -> { if (c[i + 1] == 3) l.images.put(c[i + 4], AndroidImageBitmaps[c[i + 4]] ?: error("no image ${c[i + 4]}")); i += 8 + 2 * c[i + 3] }
             21 -> i += 8
             22 -> i += 11
@@ -703,6 +705,7 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
     private val blendModes = android.graphics.BlendMode.values()
     /** The blend mode of the next drawings; null for the usual one. */
     private var blend: android.graphics.BlendMode? = null
+    private var shrink = 0f
     private val picturePaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private fun play(cv: Canvas, l0: Layer) {
         var i = 0
@@ -752,6 +755,11 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
                 paint.strokeCap = when (c[i + 4]) { 1 -> Paint.Cap.ROUND; 2 -> Paint.Cap.SQUARE; else -> Paint.Cap.BUTT }
                 val even = c[i + 3] != 0; val x = g(i + 5); val y = g(i + 6); i = readPath(i + 7)
                 path.fillType = if (even) Path.FillType.EVEN_ODD else Path.FillType.WINDING
+                if (shrink > 0) {       // InnerShadowPainter's path with its spread taken off
+                    val outline = Path()
+                    Paint().apply { style = Paint.Style.STROKE; strokeWidth = shrink * 2 }.getFillPath(path, outline)
+                    path.op(outline, Path.Op.DIFFERENCE)
+                }
                 cv.translate(x, y); cv.drawPath(path, paint); cv.translate(-x, -y); paint.shader = null
             }
             18 -> { val diff = c[i + 1] != 0; i = readPath(i + 2); cv.save(); if (diff) cv.clipOutPath(path) else cv.clipPath(path) }
@@ -764,7 +772,34 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
                 cv.drawArc(g(i + 5), g(i + 6), g(i + 7), g(i + 8), g(i + 9), g(i + 10), c[i + 4] != 0, paint)
                 paint.shader = null; i += 11
             }
-            19 -> { cv.saveLayerAlpha(null, (g(i + 1) * 255).toInt()); i += 2 }
+            19 -> {
+                val alpha = (g(i + 1) * 255).toInt()
+                if (c[i + 2] < 0) cv.saveLayerAlpha(null, alpha)
+                else cv.saveLayer(null, Paint().apply { this.alpha = alpha; blendMode = blendModes[c[i + 2]] })
+                i += 3
+            }
+            31 -> {      // Canvas.drawVertices: mode, corners, indices, textured, paint alpha, x y, u v, colours, indices
+                val n = c[i + 2]; val m = c[i + 3]
+                var at = i + 6
+                val positions = FloatArray(n * 2) { g(at + it) }; at += n * 2
+                val textures = FloatArray(n * 2) { g(at + it) }; at += n * 2
+                // Before Android Q the colours are read as far as the positions go (AndroidCanvas).
+                val colors = IntArray(n * 2).also { a -> for (k in 0 until n) a[k] = c[at + k] }; at += n
+                val indices = ShortArray(m) { c[at + it].toShort() }; at += m
+                val mode = when (c[i + 1]) { 1 -> Canvas.VertexMode.TRIANGLE_STRIP; 2 -> Canvas.VertexMode.TRIANGLE_FAN; else -> Canvas.VertexMode.TRIANGLES }
+                val shader = if (c[i + 4] != 0) paint.shader else null
+                val vertexPaint = Paint().apply { this.shader = shader; alpha = (g(i + 5) * 255).toInt(); blendMode = blend }
+                cv.drawVertices(mode, n * 2, positions, 0, if (shader != null) textures else null, 0, colors, 0,
+                    if (m > 0) indices else null, 0, m, vertexPaint)
+                paint.shader = null
+                i = at
+            }
+            30 -> {      // the BlurFilter of a shadow, and how far a path is shrunk before it
+                val r = g(i + 1)
+                paint.maskFilter = if (r > 0) android.graphics.BlurMaskFilter(r, android.graphics.BlurMaskFilter.Blur.NORMAL) else null
+                shrink = g(i + 2)
+                i += 3
+            }
             23 -> { picture(cv, l0, i); i += 11 + c[i + 10] }
             24 -> { image(cv, l0.images[c[i + 1]] ?: AndroidImageBitmaps[c[i + 1]]!!, i); i += 14 + c[i + 13] }
             28 -> i += 2          // see record

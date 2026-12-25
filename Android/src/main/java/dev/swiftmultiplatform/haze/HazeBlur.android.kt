@@ -11,6 +11,7 @@ import android.graphics.*
 import android.graphics.RenderEffect.*
 import android.os.Build
 import dev.swiftmultiplatform.R
+import dev.swiftmultiplatform.ui.graphics.blur.*
 
 /** One blur: its values, and the node with the capture that the effect works on. */
 internal class Haze(val id: Int) {
@@ -142,11 +143,25 @@ internal class Haze(val id: Int) {
                 val next: RenderEffect? = when (c[i]) {
                     0 -> { val x = g(i + 1); val y = g(i + 2); val m = tileMode(c[i + 3]); i += 4; if (x > 0 || y > 0) createBlurEffect(x, y, m) else null }
                     1 -> { i += 3; createOffsetEffect(g(i - 2), g(i - 1)) }
+                    3 -> { val from = i + 2; i = from + c[i + 1]; if (Build.VERSION.SDK_INT >= 33) progressiveLayerEffect(c, from) else null }
                     else -> { val from = i + 1; i += 21; createColorFilterEffect(ColorMatrixColorFilter(FloatArray(20) { g(from + it) })) }
                 }
                 if (next != null) e = e?.let { createChainEffect(next, it) } ?: next
             }
             return e
+        }
+        /** A progressive blur of a layer (HazeBlur.android.swift writes it): kind, decal, size, largest radius, the mask. */
+        @TargetApi(33)
+        private fun progressiveLayerEffect(c: IntArray, at: Int): RenderEffect {
+            fun g(k: Int) = Float.fromBits(c[at + k])
+            val kind = c[at]; val decal = c[at + 1] != 0; val w = g(2); val h = g(3); val most = g(4)
+            fun sixteen(from: Int) = FloatArray(16) { g(from + it) }
+            return when (kind) {
+                0 -> fastLinearEffect(most, g(9), g(10), g(5), g(6), g(7), g(8), w, h, decal)
+                1 -> linearMaskEffect(g(5), g(6), g(7), g(8), most, w, h, decal, sixteen(9), sixteen(25))
+                2 -> radialMaskEffect(g(5), g(6), g(7), most, w, h, decal, sixteen(8), sixteen(24))
+                else -> maskedEffect(most, w, h, gradient(c, at + 6), decal)
+            }
         }
         private fun progressiveBlurSksl(vertical: Boolean) = """
     uniform shader content;
