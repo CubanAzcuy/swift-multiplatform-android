@@ -19,6 +19,7 @@ package dev.swiftmultiplatform.ui.graphics
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.ColorSpace
 import android.graphics.ImageDecoder
 import android.graphics.drawable.BitmapDrawable
@@ -46,9 +47,11 @@ internal object AndroidImageBitmaps {
     fun free(id: Int) { all.remove(id) }
 
     fun create(w: Int, h: Int, config: Int, hasAlpha: Boolean, pixels: IntArray?): Int {
+        // `config`: from bit 4 the colour space's place in ColorSpace.Named.
         // Android can't make an empty HARDWARE bitmap; Compose fails there too.
-        if (config == 4) return 0
-        val b = Bitmap.createBitmap(null, w, h, config.toBitmapConfig(), hasAlpha, ColorSpace.get(ColorSpace.Named.SRGB))
+        if (config and 7 == 4) return 0
+        val space = ColorSpace.get(ColorSpace.Named.values()[config shr 4])
+        val b = Bitmap.createBitmap(null, w, h, (config and 7).toBitmapConfig(), hasAlpha, space)
         if (pixels != null) b.setPixels(pixels, 0, w, 0, 0, w, h)
         return keep(b)
     }
@@ -71,8 +74,19 @@ internal object AndroidImageBitmaps {
         return buffer
     }
 
-    /** The config, and 8 for transparency. */
-    fun look(b: Bitmap) = when (b.config) { Bitmap.Config.ALPHA_8 -> 1; Bitmap.Config.RGB_565 -> 2; Bitmap.Config.RGBA_F16 -> 3; Bitmap.Config.HARDWARE -> 4; else -> 0 } or if (b.hasAlpha()) 8 else 0
+    /** The config, 8 for transparency, and from bit 4 the colour space's place in ColorSpace.Named (sRGB for one of no name). */
+    fun look(b: Bitmap): Int {
+        val config = when (b.config) { Bitmap.Config.ALPHA_8 -> 1; Bitmap.Config.RGB_565 -> 2; Bitmap.Config.RGBA_F16 -> 3; Bitmap.Config.HARDWARE -> 4; else -> 0 }
+        val space = b.colorSpace?.let { own -> named.indexOfFirst { it == own } } ?: 0
+        return config or (if (b.hasAlpha()) 8 else 0) or (maxOf(space, 0) shl 4)
+    }
+    private val named by lazy { ColorSpace.Named.values().map { ColorSpace.get(it) } }
+
+    /** Compose's `decodeToImageBitmap`, on the calling thread: id, width, height, look; empty when it can't be read. */
+    fun decodeNow(bytes: ByteArray): IntArray {
+        val b = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return IntArray(0)
+        return intArrayOf(keep(b), b.width, b.height, look(b))
+    }
 
     private fun Int.toBitmapConfig() = when (this) { 1 -> Bitmap.Config.ALPHA_8; 2 -> Bitmap.Config.RGB_565; 3 -> Bitmap.Config.RGBA_F16; else -> Bitmap.Config.ARGB_8888 }
 
