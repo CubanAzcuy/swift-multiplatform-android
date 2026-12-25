@@ -84,6 +84,8 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
     }
     /** Ends the content here; it starts again at the next layout. */
     fun disposeComposition() = end()
+    /** Whether there is a composition, as AbstractComposeView.hasComposition. */
+    val hasComposition: Boolean get() = started
     val holders = SparseArray<ViewHolder>()
     internal val natives = NativeViews(context)
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.DITHER_FLAG or Paint.FILTER_BITMAP_FLAG)
@@ -214,25 +216,49 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
     fun swiftWantsFrame() { if (!wanted) { wanted = true; if (!holding) frames.schedule() } }
     private val frames = AndroidUiFrameClock(this) { if (started && lifecycle >= 2 && isAttachedToWindow && wanted && !holding) mine { runFrame() } }
 
-    override fun onMeasure(ws: Int, hs: Int) { setMeasuredDimension(MeasureSpec.getSize(ws), MeasureSpec.getSize(hs)); natives.measure(ws, hs) }
+    /** Some side is measured by the content: Swift keeps the constraints, and asks for a new layout when the size changes. */
+    private var wraps = false
+    /** AndroidComposeView.onMeasure: a side that isn't EXACTLY takes the content's size. */
+    override fun onMeasure(ws: Int, hs: Int) {
+        val wm = MeasureSpec.getMode(ws); val hm = MeasureSpec.getMode(hs)
+        var w = MeasureSpec.getSize(ws); var h = MeasureSpec.getSize(hs)
+        val exact = wm == MeasureSpec.EXACTLY && hm == MeasureSpec.EXACTLY
+        // To measure the content it has to be there. Until the view has its size, an open side counts as the screen's.
+        if (!exact && !started && isAttachedToWindow) {
+            val m = resources.displayMetrics
+            start(if (wm == MeasureSpec.UNSPECIFIED || w <= 0) m.widthPixels else w, if (hm == MeasureSpec.UNSPECIFIED || h <= 0) m.heightPixels else h)
+        }
+        if (started && (!exact || wraps)) {
+            wraps = !exact
+            val size = mine { Bridge.measure(if (wm == MeasureSpec.EXACTLY) w else 0, if (wm == MeasureSpec.UNSPECIFIED) -1 else w,
+                if (hm == MeasureSpec.EXACTLY) h else 0, if (hm == MeasureSpec.UNSPECIFIED) -1 else h) }
+            w = (size shr 32).toInt(); h = size.toInt()
+        }
+        setMeasuredDimension(w, h)
+        natives.measure(MeasureSpec.makeMeasureSpec(w, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(h, MeasureSpec.EXACTLY))
+    }
     override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
         natives.layout(0, 0, r - l, b - t)
         if (r <= l || b <= t) return
-        if (!started) {
-            started = true; Bridge.started(this)
-            mine {
-                writeWindow(r - l, b - t); val tree = treeState.restore()
-                val models = ViewModelNumber.of(this@ComposeView) ?: activity?.let { ActivityStores.of(it) } ?: 0
-                Bridge.start(number, screen, models, Bridge.text, savedState ?: tree); savedState = null
-                Bridge.lifecycle(lifecycle); insetsListener.send(); updatePosition(true)
-                contentCapture?.setStarted(lifecycle >= 2)
-            }
-            wanted = true; holdUntilCommitted(); invalidate()
-        } else if (changed) sendWindow(r - l, b - t)
+        if (!started) start(r - l, b - t) else if (changed || windowSize != (r - l to b - t)) sendWindow(r - l, b - t)
+    }
+    /** The size Swift was last told. */
+    private var windowSize = 0 to 0
+    private fun start(w: Int, h: Int) {
+        started = true; Bridge.started(this)
+        mine {
+            writeWindow(w, h); val tree = treeState.restore()
+            val models = ViewModelNumber.of(this@ComposeView) ?: activity?.let { ActivityStores.of(it) } ?: 0
+            Bridge.start(number, screen, models, Bridge.text, savedState ?: tree); savedState = null
+            Bridge.lifecycle(lifecycle); insetsListener.send(); updatePosition(true)
+            contentCapture?.setStarted(lifecycle >= 2)
+        }
+        wanted = true; holdUntilCommitted(); invalidate()
     }
 
     // The window: size and settings, insets, lifecycle, saved state, Back.
     private fun writeWindow(w: Int, h: Int) {
+        windowSize = w to h
         val c = resources.configuration; val m = accessibility.manager
         var f = 0
         if (c.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK == android.content.res.Configuration.UI_MODE_NIGHT_YES) f = f or 1
@@ -933,7 +959,7 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
     private fun end() {
         if (!started) return
         contentCapture?.setStarted(false)
-        mine { savedState = Bridge.save(); started = false; Bridge.stop() }
+        mine { savedState = Bridge.save(); started = false; wraps = false; Bridge.stop() }
         treeState.dispose()
         Bridge.stopped(this)
         for (k in layers.size() - 1 downTo 0) if (layers.valueAt(k).owner === this) { layers.valueAt(k).node.discardDisplayList(); layers.removeAt(k) }
@@ -980,6 +1006,7 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
             22 -> if (Build.VERSION.SDK_INT >= 29) systemGestureExclusionRects = systemGestureExclusionRects - Rect(a, b, c, d)
             23 -> if (Build.VERSION.SDK_INT >= 33) preferKeepClearRects = preferKeepClearRects + Rect(a, b, c, d)
             24 -> if (Build.VERSION.SDK_INT >= 33) preferKeepClearRects = preferKeepClearRects - Rect(a, b, c, d)
+            29 -> requestLayout()
             // SecureFlagPolicy.swift. A window that the app made secure itself stays so.
             25 -> activity?.window?.let { w ->
                 val flag = android.view.WindowManager.LayoutParams.FLAG_SECURE

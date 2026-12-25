@@ -92,6 +92,8 @@ object Bridge {
     @JvmStatic external fun stop()
     @JvmStatic external fun save(): ByteArray?
     @JvmStatic external fun update()
+    /** AndroidComposeView.onMeasure's constraints in pixels (-1: no bound); the root's size, width in the high half. */
+    @JvmStatic external fun measure(minWidth: Int, maxWidth: Int, minHeight: Int, maxHeight: Int): Long
     /** Reads what [writeWords] left: InsetsListener's numbers. */
     @JvmStatic external fun insets()
     fun writeWords(v: IntArray) { for (i in v.indices) words.put(i, v[i]) }
