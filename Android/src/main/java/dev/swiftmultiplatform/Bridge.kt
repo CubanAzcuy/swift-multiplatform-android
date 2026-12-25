@@ -194,6 +194,8 @@ object Bridge {
     /** EditorInfo's private options, hint locales and whether content is taken. */
     fun editorStrings(): List<String> = imeField(4)?.split('\u001F') ?: emptyList()
     fun hasField() = fieldId() != 0
+    /** The languages of the text the classifier reads (PlatformSelectionBehaviors' localeList). */
+    fun classifierLocales(): android.os.LocaleList = imeField(5)?.takeIf { it.isNotEmpty() }?.let { android.os.LocaleList.forLanguageTags(it) } ?: android.os.LocaleList.getDefault()
     /** Which text input session there is for the keyboard; 0 for none (no field, or an interceptor keeps the request). */
     @JvmStatic external fun inputSession(): Int
     fun hasInput() = inputSession() != 0
@@ -246,13 +248,14 @@ object Bridge {
         val h = host ?: return
         // PlatformSelectionBehaviorsImpl: text in a field or not; 300 ms to make the classifier and 200 for its answer.
         val type = if (hasField()) android.view.textclassifier.TextClassifier.WIDGET_TYPE_EDITTEXT else android.view.textclassifier.TextClassifier.WIDGET_TYPE_TEXTVIEW
+        val locales = classifierLocales()
         classifying.execute {
             val r = runCatching {
                 val m = h.context.getSystemService(android.view.textclassifier.TextClassificationManager::class.java)
                 val began = android.os.SystemClock.uptimeMillis()
                 val s = m.createTextClassificationSession(android.view.textclassifier.TextClassificationContext.Builder(h.context.packageName, type).build())
                 val made = android.os.SystemClock.uptimeMillis()
-                val answer = s.suggestSelection(android.view.textclassifier.TextSelection.Request.Builder(text, start, end).setDefaultLocales(android.os.LocaleList.getDefault()).build())
+                val answer = s.suggestSelection(android.view.textclassifier.TextSelection.Request.Builder(text, start, end).setDefaultLocales(locales).build())
                 s.destroy()
                 answer.takeIf { made - began <= 300 && android.os.SystemClock.uptimeMillis() - made <= 200 }
             }.getOrNull() ?: return@execute
