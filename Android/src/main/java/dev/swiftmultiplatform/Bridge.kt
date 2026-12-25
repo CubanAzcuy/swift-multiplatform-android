@@ -161,6 +161,8 @@ object Bridge {
     /** Swift starts a drag, with the picture [shadow] under the finger. */
     @JvmStatic fun startDrag(shadow: Int, clip: String, flags: Int): Boolean =
         AndroidImageBitmaps[shadow]?.let { host?.startDrag(it, clip, flags) } ?: false
+    /** Where the view is on the screen, two ints. */
+    @JvmStatic fun locationOnScreen(): Long { val at = IntArray(2); host?.getLocationOnScreen(at); return (at[0].toLong() shl 32) or (at[1].toLong() and 0xffffffffL) }
     /** What the views around this one take of a scroll or fling, see NestedScrollInteropConnection. */
     @JvmStatic fun nestedScroll(kind: Int, x: Float, y: Float, consumedX: Float, consumedY: Float, isTouch: Boolean): Long =
         host?.nestedScrollInterop?.ask(kind, x, y, consumedX, consumedY, isTouch) ?: 0L
