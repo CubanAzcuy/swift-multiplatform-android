@@ -332,7 +332,11 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
         }
         if (!android.animation.ValueAnimator.areAnimatorsEnabled()) f = f or 32
         if (Build.VERSION.SDK_INT >= 31 && c.fontWeightAdjustment in 1..1000) f = f or 64
-        if (android.provider.Settings.System.getInt(context.contentResolver, android.provider.Settings.System.TEXT_SHOW_PASSWORD, 1) != 0) f = f or 256
+        // PlatformPasswordVisibilitySettingImpl: one setting, and from Android 17 on one each for touch and a physical keyboard.
+        if (Build.VERSION.SDK_INT >= 37) {
+            if (android.text.ShowSecretsSetting.shouldShowTouchInput(context)) f = f or 256
+            if (android.text.ShowSecretsSetting.shouldShowPhysicalInput(context)) f = f or (1 shl 21)
+        } else if (android.provider.Settings.System.getInt(context.contentResolver, android.provider.Settings.System.TEXT_SHOW_PASSWORD, 1) != 0) f = f or 256 or (1 shl 21)
         if (context.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_LEANBACK)) f = f or 1024
         if (hasKeyboardAndMouse()) f = f or 128
         if (!isInTouchMode) f = f or 512
@@ -362,6 +366,7 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
         override fun onInputDeviceChanged(id: Int) = sendWindow()
     }
     /** BasicSecureTextField's and WindowRecomposer's observer: "Show passwords" and the animator duration scale reach Swift with the window. */
+    private var secrets: Runnable? = null
     private val showPassword = object : android.database.ContentObserver(android.os.Handler(android.os.Looper.getMainLooper())) {
         override fun onChange(selfChange: Boolean) = sendWindow()
     }
@@ -603,6 +608,7 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
         docked = dev.swiftmultiplatform.ui.adaptive.isDocked(context)
         super.onAttachedToWindow(); returned = true; inputManager.registerInputDeviceListener(inputDevices, null); viewTreeObserver.addOnTouchModeChangeListener(touchMode)
         context.contentResolver.registerContentObserver(android.provider.Settings.System.getUriFor(android.provider.Settings.System.TEXT_SHOW_PASSWORD), false, showPassword)
+        if (Build.VERSION.SDK_INT >= 37) secrets = android.text.ShowSecretsSetting.registerCallback(context) { sendWindow() }
         context.contentResolver.registerContentObserver(android.provider.Settings.Global.getUriFor(android.provider.Settings.Global.ANIMATOR_DURATION_SCALE), false, showPassword)
         treeLifecycle.attach(activity); context.registerComponentCallbacks(trimmed)
         viewTreeObserver.addOnGlobalLayoutListener(layoutWatch); viewTreeObserver.addOnScrollChangedListener(scrollWatch)
@@ -1108,6 +1114,7 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
     override fun onDetachedFromWindow() {
         super.onDetachedFromWindow(); windows.detach(); folds.stop(); textOverlays.hide(); magnifiers.hide(); if (started) mine { Bridge.backCancelled() }; updateBack(false); inputManager.unregisterInputDeviceListener(inputDevices); viewTreeObserver.removeOnTouchModeChangeListener(touchMode)
         context.contentResolver.unregisterContentObserver(showPassword)
+        secrets?.run(); secrets = null
         treeLifecycle.detach(); context.unregisterComponentCallbacks(trimmed)
         viewTreeObserver.removeOnGlobalLayoutListener(layoutWatch); viewTreeObserver.removeOnScrollChangedListener(scrollWatch)
     }
@@ -1189,12 +1196,14 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
     private fun updateExtractedText() { extractedTextMonitor?.let { imm.updateExtractedText(inputView, it.second, it.first.extractedText()) } }
     internal val cursorAnchor = LegacyCursorAnchorInfoController(this)
     private var madeSecure = false
-    /** What Swift cannot read off an event: 0x20000000, from a D-pad (interceptDPadAndMoveFocus's test); 0x10000000, from a soft keyboard. */
+    /** What Swift cannot read off an event: 0x20000000, from a D-pad (interceptDPadAndMoveFocus's test); 0x10000000, from a soft keyboard; 0x08000000, from a physical keyboard. */
     private fun sourceBits(e: KeyEvent): Int {
         val device = e.device
         val dpad = device != null && device.supportsSource(android.view.InputDevice.SOURCE_DPAD) &&
             (!device.isVirtual || e.source == android.view.InputDevice.SOURCE_HDMI) && e.source != android.view.InputDevice.SOURCE_KEYBOARD
-        return (if (dpad) 0x20000000 else 0) or (if (e.flags and KeyEvent.FLAG_SOFT_KEYBOARD != 0) 0x10000000 else 0)
+        // KeyEvent.isFromHardwareSource: an alphabetic keyboard that is a device of its own.
+        val physical = device != null && !device.isVirtual && device.keyboardType == android.view.InputDevice.KEYBOARD_TYPE_ALPHABETIC && e.flags and KeyEvent.FLAG_SOFT_KEYBOARD == 0
+        return (if (physical) 0x08000000 else 0) or (if (dpad) 0x20000000 else 0) or (if (e.flags and KeyEvent.FLAG_SOFT_KEYBOARD != 0) 0x10000000 else 0)
     }
     private val keysDown = HashSet<Int>()
     private val deadKeys = dev.swiftmultiplatform.foundation.text.DeadKeyCombiner()
