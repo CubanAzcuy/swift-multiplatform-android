@@ -3,6 +3,7 @@ package dev.swiftmultiplatform
 // The calls between Kotlin and Swift. Swift's half is ComposeView.jni.android.swift.
 
 import dev.swiftmultiplatform.ui.text.android.style.*
+import dev.swiftmultiplatform.ui.text.android.style.LineHeightSpan
 import dev.swiftmultiplatform.ui.text.platform.style.*
 import dev.swiftmultiplatform.foundation.text.selection.AndroidTextFieldOverlays
 import dev.swiftmultiplatform.ui.graphics.AndroidImageBitmaps
@@ -31,6 +32,7 @@ import dev.swiftmultiplatform.foundation.text.input.internal.*
 import dev.swiftmultiplatform.ui.text.android.selection.*
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import kotlin.math.abs
 import kotlin.math.ceil
 
 object Bridge {
@@ -445,7 +447,7 @@ object Bridge {
 
     /** StaticLayoutFactory's settings, from the paragraph's header. */
     private fun builder(s: CharSequence, p: TextPaint, w: Int, maxLines: Int, e: Extra): StaticLayout.Builder {
-        val b = StaticLayout.Builder.obtain(s, 0, s.length, p, w).setIncludePad(false).setUseLineSpacingFromFallbacks(true).setMaxLines(maxLines)
+        val b = StaticLayout.Builder.obtain(s, 0, s.length, p, w).setIncludePad(includePad).setUseLineSpacingFromFallbacks(true).setMaxLines(maxLines)
         b.setTextDirection(e.direction)
         b.setHyphenationFrequency(when {
             !e.hyphenate -> Layout.HYPHENATION_FREQUENCY_NONE
@@ -478,6 +480,9 @@ object Bridge {
         p.textSize = sp(size)
         p.typeface = typeface(face, weight, italic)
         // Letter spacing is a part of the font size; `look` has the rest of the paragraph's style, see paragraphLook in Swift.
+        includePad = look and (1 shl 27) != 0
+        // TextPaintExtensions.setTextMotion: an animated text moves by parts of a pixel.
+        if (look and (1 shl 26) != 0) { p.flags = p.flags or Paint.SUBPIXEL_TEXT_FLAG or Paint.LINEAR_TEXT_FLAG; p.hinting = Paint.HINTING_OFF }
         if (letterSpacing != 0f) p.letterSpacing = if (look and 16 != 0) letterSpacing else sp(letterSpacing) / p.textSize
         p.isUnderlineText = look and 32 != 0; p.isStrikeThruText = look and 64 != 0
         applyToPaint(p, e)
@@ -487,13 +492,20 @@ object Bridge {
         val first = indent(6, 1); val rest = indent(7, 2)
         val styles = spans != 0 || lineHeight != 0f || first != 0f || rest != 0f || e.records.any { e[it + 2] >= 0 }
         var span: LineHeightStyleSpan? = null
-        val s = if (!styles) plain else styled(plain, spans, e).also {
+        var s: CharSequence = if (!styles) plain else styled(plain, spans, e).also {
             if (first != 0f || rest != 0f) it.setSpan(LeadingMarginSpan.Standard(ceil(first).toInt(), ceil(rest).toInt()), 0, plain.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
             if (lineHeight == 0f) return@also
             val h = if (p.textSize == size) lineHeight else lineHeight / size * p.textSize        // in proportion, as resolveLineHeightInPx
             val end = if (plain.isEmpty() || plain.last() == '\n') plain.length + 1 else plain.length
-            span = LineHeightStyleSpan(h, 0, end, look and 1 != 0, look and 2 != 0, floatArrayOf(0f, 0.5f, -1f, 1f)[look shr 2 and 3], e[9])
+            // Font padding without a line height style: Compose's plain span, which scales the font's own metrics.
+            if (look and (1 shl 28) != 0) { it.setSpan(LineHeightSpan(h), 0, plain.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE); return@also }
+            if (look and 128 != 0) return@also        // one line: its height comes after the layout
+            span = LineHeightStyleSpan(h, 0, end, look and 1 != 0, look and 2 != 0, topRatio(look), e[9])
             it.setSpan(span, 0, plain.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
+        // AndroidParagraph.shouldAttachIndentationFixSpan: letter spacing, an end ellipsis and an alignment of its own.
+        if (e[0] == 1 && letterSpacing != 0f && (look shr 8 and 7).let { it in 2..4 || it == 6 } && plain.isNotEmpty()) {
+            s = (s as? SpannableString ?: SpannableString(s)).also { it.setSpan(IndentationFixSpan(), plain.length - 1, plain.length - 1, 0) }
         }
         var laid = lay(s, p, width, maxLines, minWidth, look, e)
         var text: CharSequence = s
@@ -510,10 +522,10 @@ object Bridge {
             while (fit < laid.first.lineCount && laid.first.getLineBottom(fit) <= most) fit++
             if (fit != maxLines) {
                 val l = lay(text, p, width, maxOf(fit, 1), minWidth, look, e)
-                return keep(l.first, text, p, width, l.second, span, maxOf(fit, 1))
+                return keep(l.first, text, p, width, l.second, span, maxOf(fit, 1), oneLine(l.first, look, lineHeight, size, p, e))
             }
         }
-        return keep(laid.first, text, p, width, laid.second, span, maxLines)
+        return keep(laid.first, text, p, width, laid.second, span, maxLines, oneLine(laid.first, look, lineHeight, size, p, e))
     }
     /** The layout, and whether it is as wide as it was made (aligned in that width). */
     private fun lay(s: CharSequence, p: TextPaint, width: Int, maxLines: Int, minWidth: Int, look: Int, e: Extra): Pair<Layout, Boolean> {
@@ -532,8 +544,8 @@ object Bridge {
         val w = if (width >= 0) width else boring?.width ?: (ceil(Layout.getDesiredWidth(s, p)).toInt() + 1)
         val l = if (boring != null && boring.width <= w) {
             val cut = e.ellipsis
-            if (Build.VERSION.SDK_INT >= 33) BoringLayout(s, p, w, Layout.Alignment.ALIGN_NORMAL, 1f, 0f, boring, false, cut, w, true)
-            else BoringLayout(s, p, w, Layout.Alignment.ALIGN_NORMAL, 1f, 0f, boring, false, cut, w)
+            if (Build.VERSION.SDK_INT >= 33) BoringLayout(s, p, w, Layout.Alignment.ALIGN_NORMAL, 1f, 0f, boring, includePad, cut, w, true)
+            else BoringLayout(s, p, w, Layout.Alignment.ALIGN_NORMAL, 1f, 0f, boring, includePad, cut, w)
         } else builder(s, p, w, maxLines, e).build()
         return l to false
     }
@@ -542,16 +554,27 @@ object Bridge {
     /** The height that shows of a text with more lines than it may have (AndroidParagraph.paint clips those). */
     val cuts = android.util.SparseIntArray()
     /** Tells Swift about the lines and keeps the layout for drawing. */
-    private fun keep(l: Layout, s: CharSequence, p: TextPaint, width: Int, whole: Boolean, span: LineHeightStyleSpan?, maxLines: Int): Int {
-        val n = minOf(l.lineCount, maxLines); val top = span?.topPadding ?: 0
+    private fun keep(l: Layout, s: CharSequence, p: TextPaint, width: Int, whole: Boolean, span: LineHeightStyleSpan?, maxLines: Int,
+                     single: Pair<Int, Int>?): Int {
+        val n = minOf(l.lineCount, maxLines); val top = single?.first ?: span?.topPadding ?: 0
+        // TextLayout.getLastLineMetrics: StaticLayout gives an empty last line no line height, so it is measured with a character.
+        var extra = 0
+        if (span != null && n > 0 && n == l.lineCount && l.getLineStart(n - 1) == l.getLineEnd(n - 1)) {
+            val empty = SpannableString("\u200B")
+            empty.setSpan(span.copy(0, empty.length, if (n != 1 && span.trimLastLineBottom) false else span.trimLastLineBottom), 0, empty.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            val t = StaticLayout.Builder.obtain(empty, 0, empty.length, p, Int.MAX_VALUE).setIncludePad(includePad).setUseLineSpacingFromFallbacks(true).build()
+            extra = t.getLineBottom(0) - (l.getLineBottom(n - 1) - l.getLineTop(n - 1))
+        }
+        // TextLayout's left and right padding: an ellipsized last line that Android placed outside the width.
+        val pad = if (n > 0) l.getEllipsizedLeftPadding(n - 1, p) + l.getEllipsizedRightPadding(n - 1, p) else 0f
         if (top != 0) tops.put(nextText, top)
         if (n < l.lineCount) cuts.put(nextText, l.getLineBottom(n - 1))
         var max = 0f
         words.put(0, n); words.put(2, if (n < l.lineCount || n > 0 && l.getEllipsisCount(n - 1) > 0) 1 else 0)
         for (i in 0 until n) {
             val o = 3 + i * 8; val lw = l.getLineWidth(i); max = maxOf(max, lw)
-            words.put(o, l.getLineLeft(i).toRawBits()); words.put(o + 1, lw.toRawBits()); words.put(o + 2, (l.getLineTop(i) + if (i == 0) 0 else top).toFloat().toRawBits())
-            words.put(o + 3, (l.getLineBaseline(i) + top).toFloat().toRawBits()); words.put(o + 4, (l.getLineBottom(i) + top + if (i == n - 1) span?.bottomPadding ?: 0 else 0).toFloat().toRawBits())
+            words.put(o, (l.getLineLeft(i) + if (i == n - 1) pad else 0f).toRawBits()); words.put(o + 1, lw.toRawBits()); words.put(o + 2, (if (single != null) 0f else (l.getLineTop(i) + if (i == 0) 0 else top).toFloat()).toRawBits())
+            words.put(o + 3, (l.getLineBaseline(i) + top).toFloat().toRawBits()); words.put(o + 4, (single?.second ?: (l.getLineBottom(i) + top + if (i == n - 1) (span?.bottomPadding ?: 0) + extra else 0)).toFloat().toRawBits())
             words.put(o + 5, l.getLineStart(i)); words.put(o + 6, l.getLineEnd(i))
             words.put(o + 7, (if (l.getEllipsisCount(i) > 0) 1 else 0) or (if (l.getParagraphDirection(i) < 0) 2 else 0))
         }
@@ -567,6 +590,36 @@ object Bridge {
         if (s is Spanned && n > 0) for (b in s.getSpans(0, s.length, ShaderBrushSpan::class.java)) b.setSize(l.width.toFloat(), l.getLineBottom(n - 1).toFloat())
         layouts.put(nextText, l)
         return nextText++
+    }
+    private var includePad = false
+    private fun topRatio(look: Int) = (look shr 12 and 0x3fff).let { if (it == 0) -1f else (it - 1) / 10000f }
+    /**
+     * AndroidParagraph.calculateLineHeight, for text that is one line for sure (bit 128 of [look]): where the text starts in its
+     * line and how high the line is.
+     */
+    private fun oneLine(l: Layout, look: Int, lineHeight: Float, size: Float, p: TextPaint, e: Extra): Pair<Int, Int>? {
+        if (look and 128 == 0 || lineHeight == 0f) return null
+        val height = if (p.textSize == size) lineHeight else lineHeight / size * p.textSize
+        val diff = height - l.height
+        val mode = e[9]
+        val trimTop = look and 1 != 0
+        val trimBottom = look and 2 != 0 && !(l.lineCount > 1 || l.getEllipsisCount(0) > 0)
+        val topRatio = topRatio(look)
+        val ascentRatio = if (topRatio != -1f) topRatio else if (l.height != 0) abs(l.getLineAscent(0)) / l.height.toFloat() else 0.5f
+        val ceiled = ceil(diff)
+        val below = if (diff <= 0) ceil(ceiled * ascentRatio) else ceil(ceiled * (1f - ascentRatio))
+        return when {
+            (trimTop && trimBottom && mode != 2) || (mode == 1 && diff <= 0) || (mode != 2 && diff < 0) -> 0 to l.height
+            diff < 0 -> {
+                val above = if (trimTop) ceiled - below else 0f
+                val under = if (l.getEllipsisCount(0) == 0 && look and 2 == 0) 0f else below
+                above.toInt() to (l.height + above + under).toInt()
+            }
+            else -> {
+                val above = if (trimTop) 0f else ceiled - below
+                above.toInt() to (l.height + above + if (trimBottom) 0f else below).toInt()
+            }
+        }
     }
     /** AndroidParagraph.placeholderRects, left in [words] from [at]: how many, then (shown, left, top, right, bottom) each. */
     private fun placeholders(l: Layout, lines: Int, top: Int, at: Int) {
