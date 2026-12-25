@@ -319,12 +319,59 @@ object Bridge {
                 if (l.isRtlCharAt(o) == (l.getParagraphDirection(l.getLineForOffset(a)) < 0)) l.getPrimaryHorizontal(a) else l.getSecondaryHorizontal(a)
             }
             6 -> if (l.isRtlCharAt(a)) 1f else 0f
+            7 -> boxSide(l, a, true)
+            8 -> boxSide(l, a, false)
             else -> {
                 val i = wordsOf?.takeIf { it.first == id } ?: (id to WordIterator(l.text, 0, l.text.length, java.util.Locale.getDefault())).also { wordsOf = it }
                 (if (what == 2) i.second.getWordStart(a) else i.second.getWordEnd(a)).toFloat()
             }
         }
     }
+
+    /** TextLayout.getBoundingBox's left or right side of the character at [offset]. */
+    private fun boxSide(l: android.text.Layout, offset: Int, left: Boolean): Float {
+        val o = minOf(offset, maxOf(l.text.length - 1, 0))
+        val line = l.getLineForOffset(o)
+        val ltrLine = l.getParagraphDirection(line) == android.text.Layout.DIR_LEFT_TO_RIGHT
+        val rtlChar = l.text.isNotEmpty() && l.isRtlCharAt(o)
+        val primary = ltrLine != rtlChar
+        // The side the character starts on is the left one for a character that reads left to right.
+        val start = left != rtlChar
+        val at = if (start) o else minOf(o + 1, l.text.length)
+        // Upstream where the next character stands on the next line.
+        return if (!start && line + 1 < l.lineCount && at == l.getLineStart(line + 1)) lineEndHorizontal(l, line, at, primary)
+        else if (primary) l.getPrimaryHorizontal(at) else l.getSecondaryHorizontal(at)
+    }
+    /** LayoutHelper.getHorizontalPosition with `upstream`: [offset] as the end of [line]. */
+    private fun lineEndHorizontal(l: android.text.Layout, line: Int, offset: Int, primary: Boolean): Float {
+        val start = l.getLineStart(line)
+        var end = offset
+        while (end > start && isLineEndSpace(l.text[end - 1])) end--
+        val rtlParagraph = l.getParagraphDirection(line) == android.text.Layout.DIR_RIGHT_TO_LEFT
+        val paragraphStart = android.text.TextUtils.lastIndexOf(l.text, '\n', start - 1) + 1
+        val newline = android.text.TextUtils.indexOf(l.text, '\n', start)
+        val chars = CharArray((if (newline < 0) l.text.length else newline + 1) - paragraphStart)
+        android.text.TextUtils.getChars(l.text, paragraphStart, paragraphStart + chars.size, chars, 0)
+        val bidi = if (end > start && java.text.Bidi.requiresBidi(chars, 0, chars.size)) java.text.Bidi(chars, 0, null, 0, chars.size,
+            if (rtlParagraph) java.text.Bidi.DIRECTION_RIGHT_TO_LEFT else java.text.Bidi.DIRECTION_LEFT_TO_RIGHT).createLineBidi(start - paragraphStart, end - paragraphStart) else null
+        if (bidi == null || bidi.runCount == 1) {
+            val rtlRun = l.isRtlCharAt(start)
+            val startsLeft = if (primary || rtlParagraph == rtlRun) !rtlParagraph else rtlParagraph
+            return if (startsLeft) l.getLineRight(line) else l.getLineLeft(line)
+        }
+        val runs = Array(bidi.runCount) { Triple(start + bidi.getRunStart(it), start + bidi.getRunLimit(it), bidi.getRunLevel(it) % 2 == 1) }
+        val levels = ByteArray(bidi.runCount) { bidi.getRunLevel(it).toByte() }
+        java.text.Bidi.reorderVisually(levels, 0, runs, 0, runs.size)
+        val index = runs.indexOfFirst { it.second == end }
+        if (index < 0) return l.getPrimaryHorizontal(offset)
+        val wantsLeft = if (primary || rtlParagraph == runs[index].third) rtlParagraph else !rtlParagraph
+        return when {
+            index == 0 && wantsLeft -> l.getLineLeft(line)
+            index == runs.lastIndex && !wantsLeft -> l.getLineRight(line)
+            else -> l.getPrimaryHorizontal(runs[if (wantsLeft) index - 1 else index + 1].second)
+        }
+    }
+    private fun isLineEndSpace(c: Char) = c == ' ' || c == '\n' || c == '\u1680' || c in '\u2000'..'\u200A' && c != '\u2007' || c == '\u205F' || c == '\u3000'
 
     // Swift's ImageBitmap; these come from any thread.
     private var app: Context? = null
