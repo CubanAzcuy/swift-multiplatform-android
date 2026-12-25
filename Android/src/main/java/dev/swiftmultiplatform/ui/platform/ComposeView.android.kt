@@ -24,6 +24,7 @@ import dev.swiftmultiplatform.ui.graphics.AndroidImageBitmaps
 import dev.swiftmultiplatform.ui.autofill.AndroidAutofillManager
 
 import android.content.Context
+import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import dev.swiftmultiplatform.haze.Haze
 import dev.swiftmultiplatform.haze.HazeGlass
 import android.os.Build
@@ -191,7 +192,12 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
         b.asIntBuffer().apply { limit(n) }
     }
 
-    fun host(id: Int, v: View) { val h = ViewHolder(context, v, this, id); h.layoutDirection = layoutDirection; holders.put(id, h); natives.addView(h); h.requestApplyInsets() }
+    fun host(id: Int, v: View, lifecycle: Int = -1, savedState: androidx.savedstate.SavedStateRegistryOwner? = null) {
+        val h = ViewHolder(context, v, this, id); h.layoutDirection = layoutDirection; holders.put(id, h)
+        if (lifecycle >= 0) h.lifecycle(lifecycle)
+        savedState?.let { h.setViewTreeSavedStateRegistryOwner(it) }
+        natives.addView(h); h.requestApplyInsets()
+    }
     fun unhost(id: Int) { val h = holders[id] ?: return; if (h.hasFocus()) h.clearFocus(); holders.remove(id); h.removeAllViews(); natives.removeView(h) }
     /** The touch that Swift is being told about. */
     private var touching: MotionEvent? = null

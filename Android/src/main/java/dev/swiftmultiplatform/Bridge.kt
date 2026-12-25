@@ -322,7 +322,12 @@ object Bridge {
 
     // Embedded views. Swift measures and places them, and hands touches on; see AndroidView.android.swift.
     @JvmStatic fun activity(): Context = context()
-    @JvmStatic fun addView(id: Int, v: View) { host?.host(id, v) }
+    @JvmStatic fun addView(id: Int, v: View) { host?.host(id, v, nextLifecycle, nextSavedStateOwner); nextLifecycle = -1; nextSavedStateOwner = null }
+    // For the view that [addView] adds next: the owners of its place in the content, which it has to find while it is attached.
+    private var nextLifecycle = -1
+    private var nextSavedStateOwner: androidx.savedstate.SavedStateRegistryOwner? = null
+    @JvmStatic fun nextViewLifecycle(state: Int) { nextLifecycle = state }
+    @JvmStatic fun nextViewSavedStateOwner(owner: Any?) { nextSavedStateOwner = owner as? androidx.savedstate.SavedStateRegistryOwner }
     @JvmStatic fun removeView(id: Int) { host?.unhost(id) }
     @JvmStatic fun measureView(id: Int, minW: Int, maxW: Int, minH: Int, maxH: Int): Long = host?.holders?.get(id)?.measureFor(minW, maxW, minH, maxH) ?: 0
     @JvmStatic fun touchView(id: Int, cancel: Boolean): Boolean = host?.touchView(id, cancel) ?: false
