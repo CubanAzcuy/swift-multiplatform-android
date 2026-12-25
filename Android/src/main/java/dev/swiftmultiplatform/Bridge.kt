@@ -161,6 +161,9 @@ object Bridge {
     /** Swift starts a drag, with the picture [shadow] under the finger. */
     @JvmStatic fun startDrag(shadow: Int, clip: String, flags: Int): Boolean =
         AndroidImageBitmaps[shadow]?.let { host?.startDrag(it, clip, flags) } ?: false
+    /** What the views around this one take of a scroll or fling, see NestedScrollInteropConnection. */
+    @JvmStatic fun nestedScroll(kind: Int, x: Float, y: Float, consumedX: Float, consumedY: Float, isTouch: Boolean): Long =
+        host?.nestedScrollInterop?.ask(kind, x, y, consumedX, consumedY, isTouch) ?: 0L
     /** For the files of another app in the drop that is being handled. */
     @JvmStatic fun requestDragPermission() { host?.requestDragPermission() }
     /** A DragEvent of the view: its action, where, and the clip, which has items only when they are dropped. */

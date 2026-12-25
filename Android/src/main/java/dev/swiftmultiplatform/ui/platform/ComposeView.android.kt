@@ -104,6 +104,8 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
         addPoolingContainerListener { end() }
     }
 
+    internal val nestedScrollInterop by lazy { dev.swiftmultiplatform.ui.platform.NestedScrollInteropConnection(this) }
+
     // Drag and drop: AndroidDragAndDropManager.android.swift.
     private val localDrag = Any()
     private var dropping: android.view.DragEvent? = null
@@ -142,8 +144,8 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
         super.onGenericMotionEvent(e)
     }
     override fun onResolvePointerIcon(e: MotionEvent, pointerIndex: Int): android.view.PointerIcon? = mine {
-        val type = if (!started) 0 else when (Bridge.pointerIcon(e.getX(pointerIndex), e.getY(pointerIndex))) {
-            1 -> android.view.PointerIcon.TYPE_TEXT; 2 -> android.view.PointerIcon.TYPE_HAND; 3 -> android.view.PointerIcon.TYPE_CROSSHAIR; else -> 0
+        val type = if (!started) 0 else when (val icon = Bridge.pointerIcon(e.getX(pointerIndex), e.getY(pointerIndex))) {
+            1 -> android.view.PointerIcon.TYPE_TEXT; 2 -> android.view.PointerIcon.TYPE_HAND; 3 -> android.view.PointerIcon.TYPE_CROSSHAIR; 0 -> 0; else -> icon
         }
         if (type != 0) android.view.PointerIcon.getSystemIcon(context, type) else super.onResolvePointerIcon(e, pointerIndex)
     }
