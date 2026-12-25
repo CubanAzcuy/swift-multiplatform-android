@@ -94,7 +94,7 @@ private class HandleView(private val host: ComposeView, private val kind: Int) :
 /** Everything around the focused field that is not drawn in it: handles, menu, magnifier. Swift's TextFieldOverlays says what to show. */
 class AndroidTextFieldOverlays(private val host: ComposeView) {
     private val handles by lazy { List(3) { HandleView(host, it) } }
-    private val toolbar = AndroidTextContextMenuToolbarProvider(host)
+    internal val toolbar = AndroidTextContextMenuToolbarProvider(host)
     private var magnifier: Magnifier? = null
     private var magnified: PointF? = null
     private var magnifiedView: View? = null

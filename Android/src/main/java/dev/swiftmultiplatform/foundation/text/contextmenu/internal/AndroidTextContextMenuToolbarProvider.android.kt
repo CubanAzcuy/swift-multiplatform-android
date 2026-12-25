@@ -124,39 +124,88 @@ class AndroidTextContextMenuToolbarProvider(private val view: ComposeView) {
     private class Classified(val text: String, val min: Int, val max: Int, val actions: List<Action>, val legacy: Action?)
     private var classified: Classified? = null
     private val worker by lazy { Executors.newSingleThreadExecutor() }
+    private fun widgetType() = if (view.mine { Bridge.hasField() }) TextClassifier.WIDGET_TYPE_EDITTEXT else TextClassifier.WIDGET_TYPE_TEXTVIEW
+    /** On the worker. */
+    private fun classification(t: String, a: Int, b: Int, type: String): Classified? = runCatching {
+        val c = view.context
+        val s = c.getSystemService(TextClassificationManager::class.java)
+            .createTextClassificationSession(TextClassificationContext.Builder(c.packageName, type).build())
+        val k = s.classifyText(TextClassification.Request.Builder(t, a, b).setDefaultLocales(LocaleList.getDefault()).build())
+        s.destroy()
+        @Suppress("DEPRECATION")
+        val legacy = k.intent?.takeIf { k.actions.isEmpty() && !k.label.isNullOrEmpty() }?.let {
+            Action(k.label!!, k.icon, PendingIntent.getActivity(c, k.text.hashCode(), it, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
+        }
+        Classified(t, a, b, k.actions.mapIndexed { i, x -> Action(x.title, if (i == 0 || x.shouldShowIcon()) x.icon.loadDrawable(c) else null, x.actionIntent) }, legacy)
+    }.getOrNull()
+
     private fun classify() {
         if (Build.VERSION.SDK_INT < 28 || min == max || text.isEmpty() || items and 2 == 0) return
-        val t = text; val a = min; val b = max; val c = view.context
-        val type = if (view.mine { Bridge.hasField() }) TextClassifier.WIDGET_TYPE_EDITTEXT else TextClassifier.WIDGET_TYPE_TEXTVIEW
+        val t = text; val a = min; val b = max; val type = widgetType()
         if (classified?.let { it.text == t && it.min == a && it.max == b } == true) return
         worker.execute {
-            val r = runCatching {
-                val s = c.getSystemService(TextClassificationManager::class.java)
-                    .createTextClassificationSession(TextClassificationContext.Builder(c.packageName, type).build())
-                val k = s.classifyText(TextClassification.Request.Builder(t, a, b).setDefaultLocales(LocaleList.getDefault()).build())
-                s.destroy()
-                @Suppress("DEPRECATION")
-                val legacy = k.intent?.takeIf { k.actions.isEmpty() && !k.label.isNullOrEmpty() }?.let {
-                    Action(k.label!!, k.icon, PendingIntent.getActivity(c, k.text.hashCode(), it, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
-                }
-                Classified(t, a, b, k.actions.mapIndexed { i, x -> Action(x.title, if (i == 0 || x.shouldShowIcon()) x.icon.loadDrawable(c) else null, x.actionIntent) }, legacy)
-            }.getOrNull() ?: return@execute
+            val r = classification(t, a, b, type) ?: return@execute
             view.post { classified = r; if ((r.actions.isNotEmpty() || r.legacy != null) && r.text == text && r.min == min && r.max == max) mode?.invalidate() }
         }
     }
+    private fun send(a: Action) {
+        runCatching {
+            if (Build.VERSION.SDK_INT >= 34) {
+                @Suppress("DEPRECATION")
+                val start = if (Build.VERSION.SDK_INT >= 36) ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOW_IF_VISIBLE else ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED
+                a.intent.send(ActivityOptions.makeBasic().setPendingIntentBackgroundActivityStartMode(start).toBundle())
+            } else a.intent.send()
+        }
+    }
+
+    // The dropdown menu of a right click, which Swift draws: the same items as the toolbar's.
+    private var menuKey: List<Any>? = null
+    private var menuAnswer = ""
+    private var menuActions = emptyList<Action>()
+    private var menuTexts = emptyList<Intent>()
+    /** "items:<min> <max> <editable>\t<text>" answers a line for each item (kind, number, picture, label); "run:<kind> <number>". */
+    fun command(command: String): String? {
+        val rest = command.substringAfter(':')
+        if (command.startsWith("run:")) {
+            val (kind, number) = rest.split(' ')
+            if (kind == "a") menuActions.getOrNull(number.toInt())?.let { send(it) }
+            else menuTexts.getOrNull(number.toInt())?.let { runCatching { view.context.startActivity(it) } }
+            return ""
+        }
+        val (head, t) = rest.split('\t', limit = 2)
+        val (a, b, editable) = head.split(' ').map { it.toInt() }
+        if (a < 0 || b > t.length || a >= b) return ""
+        val key = listOf(t, a, b, editable)
+        if (key == menuKey && menuActions.all { it.icon == null }) return menuAnswer
+        // As the toolbar: asked on the worker, and the menu does not wait long for it.
+        val type = widgetType()
+        val known = if (Build.VERSION.SDK_INT < 28) null else runCatching {
+            worker.submit<Classified?> { classification(t, a, b, type) }.get(200, java.util.concurrent.TimeUnit.MILLISECONDS)
+        }.getOrNull()
+        menuActions = known?.let { c -> if (c.actions.isNotEmpty()) c.actions else listOfNotNull(c.legacy) } ?: emptyList()
+        val texts = processors()
+        menuTexts = texts.map { r ->
+            processText().putExtra(Intent.EXTRA_PROCESS_TEXT_READONLY, editable == 0).putExtra(Intent.EXTRA_PROCESS_TEXT, t.substring(a, b))
+                .setClassName(r.activityInfo.packageName, r.activityInfo.name)
+        }
+        fun line(kind: String, number: Int, picture: String, label: CharSequence) = "$kind\t$number\t$picture\t" + label.toString().replace('\n', ' ').replace('\t', ' ')
+        val lines = menuActions.mapIndexed { i, x -> line("a", i, x.icon?.let { picture(it) } ?: "", x.title) } +
+            texts.mapIndexed { i, r -> line("p", i, "", r.loadLabel(view.context.packageManager)) }
+        menuKey = key; menuAnswer = lines.joinToString("\n")
+        return menuAnswer
+    }
+    /** An icon as a bitmap of the menu's icon size, handed to Swift. */
+    private fun picture(d: Drawable): String {
+        val size = (24 * view.resources.displayMetrics.density).toInt()
+        val bitmap = android.graphics.Bitmap.createBitmap(size, size, android.graphics.Bitmap.Config.ARGB_8888)
+        d.setBounds(0, 0, size, size); d.draw(android.graphics.Canvas(bitmap))
+        return "${dev.swiftmultiplatform.ui.graphics.AndroidImageBitmaps.keep(bitmap)} $size $size"
+    }
+
     private fun assist(menu: Menu, order: Int, first: Boolean, a: Action) {
         val item = menu.add(android.R.id.textAssist, if (first) android.R.id.textAssist else Menu.NONE, order, a.title)
         item.setShowAsAction(if (first) MenuItem.SHOW_AS_ACTION_ALWAYS else MenuItem.SHOW_AS_ACTION_NEVER)
         if (a.icon != null) item.icon = a.icon
-        item.setOnMenuItemClickListener {
-            runCatching {
-                if (Build.VERSION.SDK_INT >= 34) {
-                    @Suppress("DEPRECATION")
-                    val start = if (Build.VERSION.SDK_INT >= 36) ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOW_IF_VISIBLE else ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED
-                    a.intent.send(ActivityOptions.makeBasic().setPendingIntentBackgroundActivityStartMode(start).toBundle())
-                } else a.intent.send()
-            }
-            true
-        }
+        item.setOnMenuItemClickListener { send(a); true }
     }
 }

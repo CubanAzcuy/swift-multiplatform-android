@@ -127,7 +127,11 @@ internal object AndroidImageBitmaps {
     /** A drawable: `image` and its numbers, or the lines of a vector; empty when there is none, or it is of another kind. */
     fun resource(c: Context, name: String): String = runCatching {
         val res = c.resources
-        val id = res.getIdentifier(name, "drawable", c.packageName).takeIf { it != 0 } ?: res.getIdentifier(name, "mipmap", c.packageName)
+        // "id:7f08…" is a resource id of the app; "attr:actionModeCopyDrawable" the drawable the theme has for that.
+        val id = if (name.startsWith("id:")) name.substring(3).toInt() else if (name.startsWith("attr:")) {
+            val attr = res.getIdentifier(name.substring(5), "attr", "android")
+            c.obtainStyledAttributes(intArrayOf(attr)).let { a -> a.getResourceId(0, 0).also { a.recycle() } }
+        } else res.getIdentifier(name, "drawable", c.packageName).takeIf { it != 0 } ?: res.getIdentifier(name, "mipmap", c.packageName)
         require(id != 0) { "no drawable has this name" }
         val value = android.util.TypedValue(); res.getValue(id, value, true)
         if (value.string?.endsWith(".xml") == true) return dev.swiftmultiplatform.animation.graphics.vector.compat.animatedVectorLines(res, c.theme, id) ?: vectorLines(res, c.theme, id)
