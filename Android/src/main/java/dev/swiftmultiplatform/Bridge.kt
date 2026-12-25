@@ -13,6 +13,7 @@ import androidx.savedstate.findViewTreeSavedStateRegistryOwner
 import android.os.Build
 import android.graphics.*
 import android.text.BoringLayout
+import dev.swiftmultiplatform.ui.text.EmojiCompatStatus
 import android.text.Layout
 import android.text.TextDirectionHeuristics
 import android.text.StaticLayout
@@ -593,8 +594,9 @@ object Bridge {
         return path
     }
     /** Same span classes as Compose: nine words for each span, and droidExtra's records. */
-    private fun styled(plain: String, count: Int, e: Extra): SpannableString {
-        val s = SpannableString(plain)
+    private fun styled(text: CharSequence, count: Int, e: Extra): SpannableString {
+        val s = SpannableString(text)
+        val plain = text
         fun set(x: Any, a: Int, b: Int) { if (a >= 0 && a < b && b <= plain.length) s.setSpan(x, a, b, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE) }
         fun span(k: Int) {
             val o = k * 9; val a = words.get(o); val b = minOf(words.get(o + 1), plain.length); val has = words.get(o + 2)
@@ -626,8 +628,8 @@ object Bridge {
                 11 -> set(RuntimeShaderSpan(e[r + 4], e.float(r + 5)), a, b)
                 9 -> set(DrawStyleSpan(e.float(r + 4), e[r + 5], e[r + 6], e.float(r + 7), if (e[r + 3] > 4) spanEffect(e, intArrayOf(r + 8)) else null), a, b)
                 10 -> { set(ScaleXSpan(e.float(r + 3)), a, b); set(SkewXSpan(e.float(r + 4)), a, b) }
-                7 -> set(PlaceholderSpan(if (e[r + 4] != 0) e.float(r + 3) else sp(e.float(r + 3)), e[r + 4] != 0,
-                    if (e[r + 6] != 0) e.float(r + 5) else sp(e.float(r + 5)), e[r + 6] != 0, e[r + 7]), a, b)
+                7 -> EmojiCompatStatus.withoutEmoji(s, a, b).also { set(PlaceholderSpan(if (e[r + 4] != 0) e.float(r + 3) else sp(e.float(r + 3)), e[r + 4] != 0,
+                    if (e[r + 6] != 0) e.float(r + 5) else sp(e.float(r + 5)), e[r + 6] != 0, e[r + 7]), a, b) }
             }
         }
         for (r in e.records) if (e[r] == 1) {
@@ -642,6 +644,8 @@ object Bridge {
         if (typeface is Typeface) dev.swiftmultiplatform.ui.text.font.AndroidFontLoader.keep(typeface) else ""
     /** A font asked for by Swift has arrived, or [failure] says why not. */
     @JvmStatic external fun fontLoaded(id: Int, failure: String?)
+    /** EmojiCompat is still loading, or [loaded] is done with it: text is laid out again (EmojiCompatStatus). */
+    @JvmStatic external fun emojiState(loaded: Boolean)
     /** A face's name or file and variation settings; see FontFaces in Swift. */
     @JvmStatic private external fun fontFace(code: Int): String?
     private val faces = SparseArray<Typeface>()
@@ -703,7 +707,7 @@ object Bridge {
     /** Compose gives letter-spaced text half a pixel more, which ends up as a whole one (LayoutIntrinsics' shouldIncreaseMaxIntrinsic). */
     private fun spaced(s: CharSequence, p: TextPaint) = if (p.letterSpacing != 0f && s.isNotEmpty()) 1 else 0
     /** The text as Android is given it, with its paint; the third is what still wants to hear of the layout's height. */
-    private fun paragraph(plain: String, size: Float, weight: Int, italic: Boolean, face: Int, spans: Int, letterSpacing: Float, lineHeight: Float, look: Int, fontScale: Float, e: Extra): Triple<CharSequence, TextPaint, LineHeightStyleSpan?> {
+    private fun paragraph(plain: String, size: Float, weight: Int, italic: Boolean, face: Int, spans: Int, letterSpacing: Float, lineHeight: Float, look: Int, fontScale: Float, e: Extra, wait: Boolean): Triple<CharSequence, TextPaint, LineHeightStyleSpan?> {
         textFontScale = fontScale
         val p = TextPaint(Paint.ANTI_ALIAS_FLAG)
         p.textSize = sp(size)
@@ -721,7 +725,9 @@ object Bridge {
         val first = indent(6, 1); val rest = indent(7, 2)
         val styles = spans != 0 || lineHeight != 0f || first != 0f || rest != 0f || e.records.any { e[it + 2] >= 0 }
         var span: LineHeightStyleSpan? = null
-        var s: CharSequence = if (!styles) plain else styled(plain, spans, e).also {
+        // AndroidParagraphHelper: emoji the phone's font lacks are drawn by EmojiCompat's spans (bit 29: EmojiSupportMatch.None, 30: All).
+        val text = if (look and (1 shl 29) != 0) plain else EmojiCompatStatus.process(plain, look and (1 shl 30) != 0, wait)
+        var s: CharSequence = if (!styles) text else styled(text, spans, e).also {
             if (first != 0f || rest != 0f) it.setSpan(LeadingMarginSpan.Standard(ceil(first).toInt(), ceil(rest).toInt()), 0, plain.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
             if (lineHeight == 0f) return@also
             val h = if (p.textSize == size) lineHeight else lineHeight / size * p.textSize        // in proportion, as resolveLineHeightInPx
@@ -744,13 +750,13 @@ object Bridge {
      */
     @JvmStatic fun measureTextInBackground(executor: java.util.concurrent.Executor, plain: String, size: Float, weight: Int, italic: Boolean, face: Int, spans: Int, letterSpacing: Float, lineHeight: Float, look: Int, fontScale: Float) {
         val e = Extra(spans * 9, words)
-        val (s, p, _) = paragraph(plain, size, weight, italic, face, spans, letterSpacing, lineHeight, look, fontScale, e)
+        val (s, p, _) = paragraph(plain, size, weight, italic, face, spans, letterSpacing, lineHeight, look, fontScale, e, false)
         backgroundTextMeasurement(executor, s, p, e.direction)
     }
     /** Swift asks for a paragraph; Android shapes and measures it. The result goes back through [text]. */
     @JvmStatic fun measureText(plain: String, size: Float, weight: Int, italic: Boolean, width: Int, maxLines: Int, ellipsis: Boolean, face: Int, spans: Int, minWidth: Int, letterSpacing: Float, lineHeight: Float, look: Int, fontScale: Float): Int {
         val e = Extra(spans * 9, words)
-        val (s, p, span) = paragraph(plain, size, weight, italic, face, spans, letterSpacing, lineHeight, look, fontScale, e)
+        val (s, p, span) = paragraph(plain, size, weight, italic, face, spans, letterSpacing, lineHeight, look, fontScale, e, true)
         var laid = lay(s, p, width, maxLines, minWidth, look, e)
         var text: CharSequence = s
         // Before Android 15 the letter spacing stays on the characters that start and middle ellipsis leave out.

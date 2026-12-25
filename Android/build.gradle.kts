@@ -17,4 +17,6 @@ dependencies {
     implementation("androidx.window:window-java:1.5.1")
     // Its Consumer is on the listener; window pulls core in anyway, only not for compiling.
     implementation("androidx.core:core:1.8.0")
+    // EmojiCompat for newer emoji than the phone has: used when the app brings emoji2 itself (ui.text.EmojiCompatStatus).
+    compileOnly("androidx.emoji2:emoji2:1.4.0")
 }

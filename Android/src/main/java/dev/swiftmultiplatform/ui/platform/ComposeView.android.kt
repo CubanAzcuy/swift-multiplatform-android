@@ -1342,6 +1342,7 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
     override fun onCreateInputConnection(info: EditorInfo): InputConnection? = mine {
         if (!Bridge.hasInput()) return@mine null
         info.update(Bridge.imeText(), Bridge.imeState(), Bridge.editorStrings())
+        dev.swiftmultiplatform.ui.text.EmojiCompatStatus.updateEditorInfo(info)
         Bridge.requestConnection(info)
         // An app's own editor has no text before its connection is made.
         if (!Bridge.hasField() && Build.VERSION.SDK_INT >= 30) info.setInitialSurroundingText(Bridge.imeText())

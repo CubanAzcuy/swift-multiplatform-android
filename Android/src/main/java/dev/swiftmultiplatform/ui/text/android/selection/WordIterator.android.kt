@@ -13,9 +13,10 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-// Changed here: no EmojiCompat, and java.text.StringCharacterIterator over the text.
+// Changed here: EmojiCompat through EmojiCompatStatus, and java.text.StringCharacterIterator over the text.
 package dev.swiftmultiplatform.ui.text.android.selection
 
+import dev.swiftmultiplatform.ui.text.EmojiCompatStatus
 import java.text.BreakIterator
 import java.util.Locale
 import kotlin.math.max
@@ -61,17 +62,8 @@ internal class WordIterator(val charSequence: CharSequence, start: Int, end: Int
     fun nextBoundary(offset: Int): Int {
         checkOffsetIsValid(offset)
         val following = iterator.following(offset)
-        // We should iterate through if the boundary is between a letter/digit and emoji
-        // These should not be considered boundaries
-        if (
-            isOnLetterOrDigitOrEmoji(following - 1) &&
-                isOnLetterOrDigitOrEmoji(following) &&
-                // Extra logic for Japanese to detect boundary between Hiragana and Katakana
-                // characters
-                !isHiraganaKatakanaBoundary(following)
-        ) {
-            return nextBoundary(following)
-        }
+        // Not a boundary between a letter or digit and an emoji, or between two emoji.
+        if (following != BreakIterator.DONE && shouldBridgeEmojiBoundary(following)) return nextBoundary(following)
         return following
     }
 
@@ -85,17 +77,8 @@ internal class WordIterator(val charSequence: CharSequence, start: Int, end: Int
     fun prevBoundary(offset: Int): Int {
         checkOffsetIsValid(offset)
         val preceding = iterator.preceding(offset)
-        // We should iterate through if the boundary is between a letter/digit and emoji
-        // These should not be considered boundaries
-        return if (
-            isOnLetterOrDigitOrEmoji(preceding) &&
-                isAfterLetterOrDigitOrEmoji(preceding) &&
-                // Extra logic for Japanese to detect boundary between Hiragana and Katakana
-                // characters
-                !isHiraganaKatakanaBoundary(preceding)
-        ) {
-            prevBoundary(preceding)
-        } else preceding
+        if (preceding != BreakIterator.DONE && shouldBridgeEmojiBoundary(preceding)) return prevBoundary(preceding)
+        return preceding
     }
 
     /**
@@ -268,35 +251,26 @@ internal class WordIterator(val charSequence: CharSequence, start: Int, end: Int
         return !isOnPunctuation(offset) && isAfterPunctuation(offset)
     }
 
-    /**
-     * Check if offset before current offset points to letter or digit. Emoji and surrogate
-     * codepoints are treated as letters or digits.
-     *
-     * Note: if EmojiCompat is not initialized, emojis are not treated like letters/digits
-     */
-    private fun isAfterLetterOrDigitOrEmoji(offset: Int): Boolean {
-        if (offset in (start + 1)..end) {
-            val codePoint = Character.codePointBefore(charSequence, offset)
-            if (Character.isLetterOrDigit(codePoint)) return true
-            if (Character.isSurrogate(charSequence[offset - 1])) return true
-        }
-        return false
+    private fun getCodePointStart(offset: Int): Int =
+        if (Character.isLowSurrogate(charSequence[offset]) && offset > start && Character.isHighSurrogate(charSequence[offset - 1])) offset - 1 else offset
+
+    /** Only EmojiCompat tells: without it emoji are not words. */
+    private fun isEmojiAt(offset: Int): Boolean = offset in start until end && EmojiCompatStatus.isEmojiAt(charSequence, offset)
+
+    private fun isLetterOrDigitAt(offset: Int): Boolean =
+        offset in start until end && Character.isLetterOrDigit(Character.codePointAt(charSequence, getCodePointStart(offset)))
+
+    private fun shouldBridgeEmojiBoundary(offset: Int): Boolean {
+        if (offset <= start || offset >= end) return false
+        val left = isEmojiAt(offset - 1); val right = isEmojiAt(offset)
+        if (!left && !right) return false
+        return (left || isLetterOrDigitAt(offset - 1)) && (right || isLetterOrDigitAt(offset))
     }
 
-    /**
-     * Check if current offset points to letter or digit. Emoji and surrogate codepoints are treated
-     * as letters or digits.
-     *
-     * Note: if EmojiCompat is not initialized, emojis are not treated like letters/digits
-     */
-    private fun isOnLetterOrDigitOrEmoji(offset: Int): Boolean {
-        if (offset in start until end) {
-            val codePoint = Character.codePointAt(charSequence, offset)
-            if (Character.isLetterOrDigit(codePoint)) return true
-            if (Character.isSurrogate(charSequence[offset])) return true
-        }
-        return false
-    }
+    private fun isAfterLetterOrDigitOrEmoji(offset: Int): Boolean =
+        offset in (start + 1)..end && (Character.isLetterOrDigit(Character.codePointBefore(charSequence, offset)) || isEmojiAt(offset - 1))
+
+    private fun isOnLetterOrDigitOrEmoji(offset: Int): Boolean = offset in start until end && (isLetterOrDigitAt(offset) || isEmojiAt(offset))
 
     /** Check if the given offset is in the given range. */
     private fun checkOffsetIsValid(offset: Int) {
@@ -305,33 +279,9 @@ internal class WordIterator(val charSequence: CharSequence, start: Int, end: Int
         }
     }
 
-    /**
-     * Modified implementation of `iterator.isBoundary` that additionally checks boundary between
-     * letters/digits and emojis as these should not be treated as boundaries.
-     */
     private fun isBoundary(offset: Int): Boolean {
         checkOffsetIsValid(offset)
-        return iterator.isBoundary(offset) &&
-            // check offset and two characters before and after to see if all three characters
-            // are letters/digits/emojis
-            !(isOnLetterOrDigitOrEmoji(offset) &&
-                isOnLetterOrDigitOrEmoji(offset - 1) &&
-                isOnLetterOrDigitOrEmoji(offset + 1)) &&
-            // check if there is boundary between hiragana and katakana characters
-            // indexes 0 and charSequence.length - 1 should always be considered boundaries
-            !(offset > 0 &&
-                offset < charSequence.length - 1 &&
-                (isHiraganaKatakanaBoundary(offset) || isHiraganaKatakanaBoundary(offset + 1)))
-    }
-
-    /** Checks if characters before and at `offset` are either hiragana or katakana */
-    private fun isHiraganaKatakanaBoundary(offset: Int): Boolean {
-        return ((Character.UnicodeBlock.of(charSequence[offset - 1]) ==
-            Character.UnicodeBlock.HIRAGANA &&
-            Character.UnicodeBlock.of(charSequence[offset]) == Character.UnicodeBlock.KATAKANA) ||
-            (Character.UnicodeBlock.of(charSequence[offset]) == Character.UnicodeBlock.HIRAGANA &&
-                Character.UnicodeBlock.of(charSequence[offset - 1]) ==
-                    Character.UnicodeBlock.KATAKANA))
+        return iterator.isBoundary(offset) && !shouldBridgeEmojiBoundary(offset)
     }
 
     companion object {
