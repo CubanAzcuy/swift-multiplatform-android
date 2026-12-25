@@ -204,6 +204,10 @@ object Bridge {
     /** Which field has the focus; 0 for none. */
     @JvmStatic external fun fieldId(): Int
     @JvmStatic fun ime(what: Int, a: Int, b: Int, c: Int, d: Int) { host?.ime(what, a, b, c, d) }
+    /** Modifier.imeNestedScroll's calls about the keyboard's animation ([ImeInsetsControl.call]). */
+    @JvmStatic fun imeControl(what: Int, value: Int): Int = host?.imeControl?.call(what, value) ?: 0
+    /** The controller the scroll asked for is ready, or is gone. */
+    @JvmStatic external fun imeControlChanged(view: Int, ready: Boolean)
     @JvmStatic external fun rippleChanged(id: Int)
     /** `what`: 0 press, 1 release, 2 the ripple is gone. */
     @JvmStatic fun ripple(what: Int, id: Int, x: Float, y: Float, w: Int, h: Int, radius: Int, color: Int, bounded: Boolean) { host?.ripples?.change(what, id, x, y, w, h, radius, color, bounded) }

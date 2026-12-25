@@ -73,6 +73,7 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
         private val layers = SparseArray<Layer>()
     }
     val number = Bridge.nextViewNumber()
+    internal val imeControl by lazy { ImeInsetsControl(this) }
     /** The name the content was given in Swift (`ComposeApp.setContent("name")`); empty for the app's own. */
     private var screen = attrs?.let { a -> context.obtainStyledAttributes(a, dev.swiftmultiplatform.R.styleable.ComposeView).run { val s = getString(dev.swiftmultiplatform.R.styleable.ComposeView_screen); recycle(); s } } ?: ""
     /** Shows another of the app's screens, as AbstractComposeView's setContent. */
