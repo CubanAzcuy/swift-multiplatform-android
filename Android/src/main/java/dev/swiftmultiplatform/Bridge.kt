@@ -9,6 +9,7 @@ import dev.swiftmultiplatform.foundation.text.selection.AndroidTextFieldOverlays
 import dev.swiftmultiplatform.ui.graphics.AndroidImageBitmaps
 
 import android.content.Context
+import androidx.savedstate.findViewTreeSavedStateRegistryOwner
 import android.os.Build
 import android.graphics.*
 import android.text.BoringLayout
@@ -73,6 +74,12 @@ object Bridge {
         try { return block() } finally { if (was !== v && was != null && was.started) select(was) }
     }
     internal fun started(v: ComposeView) { views.put(v.number, v) }
+    /** LocalContext, LocalSavedStateRegistryOwner and LocalWindow of view [number]. */
+    @JvmStatic fun viewContext(number: Int): Context? = views[number]?.context
+    @JvmStatic fun savedStateRegistryOwner(number: Int): Any? = views[number]?.let { it.findViewTreeSavedStateRegistryOwner() ?: it.context as? androidx.savedstate.SavedStateRegistryOwner }
+    @JvmStatic fun viewWindow(number: Int): android.view.Window? = views[number]?.context?.let { c ->
+        generateSequence(c) { (it as? android.content.ContextWrapper)?.baseContext }.filterIsInstance<android.app.Activity>().firstOrNull()?.window
+    }
     internal fun stopped(v: ComposeView) { views.remove(v.number); if (host === v) select(null) }
     /** Swift's way to reach a view that isn't the current one; returns the one before. */
     @JvmStatic fun selectView(number: Int): Int { val was = host?.number ?: 0; select(views[number]); return was }
