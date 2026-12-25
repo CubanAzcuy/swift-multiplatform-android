@@ -1083,10 +1083,17 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
     private fun updateExtractedText() { extractedTextMonitor?.let { imm.updateExtractedText(this, it.second, it.first.extractedText()) } }
     internal val cursorAnchor = LegacyCursorAnchorInfoController(this)
     private var madeSecure = false
+    /** What Swift cannot read off an event: 0x20000000, from a D-pad (interceptDPadAndMoveFocus's test); 0x10000000, from a soft keyboard. */
+    private fun sourceBits(e: KeyEvent): Int {
+        val device = e.device
+        val dpad = device != null && device.supportsSource(android.view.InputDevice.SOURCE_DPAD) &&
+            (!device.isVirtual || e.source == android.view.InputDevice.SOURCE_HDMI) && e.source != android.view.InputDevice.SOURCE_KEYBOARD
+        return (if (dpad) 0x20000000 else 0) or (if (e.flags and KeyEvent.FLAG_SOFT_KEYBOARD != 0) 0x10000000 else 0)
+    }
     private val keysDown = HashSet<Int>()
     private val deadKeys = dev.swiftmultiplatform.foundation.text.DeadKeyCombiner()
     override fun onKeyDown(code: Int, e: KeyEvent): Boolean = mine {
-        if (!Bridge.key(code, e.metaState, deadKeys.consume(e), true)) return@mine super.onKeyDown(code, e)
+        if (!Bridge.key(code, e.metaState or sourceBits(e), deadKeys.consume(e), true)) return@mine super.onKeyDown(code, e)
         keysDown += code; true
     }
     override fun onKeyUp(code: Int, e: KeyEvent): Boolean {
