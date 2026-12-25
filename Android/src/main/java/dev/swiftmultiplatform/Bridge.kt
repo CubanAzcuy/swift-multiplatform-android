@@ -3,6 +3,7 @@ package dev.swiftmultiplatform
 // The calls between Kotlin and Swift. Swift's half is ComposeView.jni.android.swift.
 
 import dev.swiftmultiplatform.ui.text.android.style.*
+import dev.swiftmultiplatform.ui.text.platform.style.*
 import dev.swiftmultiplatform.foundation.text.selection.AndroidTextFieldOverlays
 import dev.swiftmultiplatform.ui.graphics.AndroidImageBitmaps
 
@@ -345,7 +346,7 @@ object Bridge {
             var i = HEADER
             while (i < size) {
                 out.add(i)
-                i += 3 + when (get(i)) { 1 -> 2; 2, 6 -> 1; 3 -> 4; 4, 5 -> 1 + get(i + 3); else -> 5 }
+                i += 3 + when (get(i)) { 1, 10 -> 2; 2, 6 -> 1; 3, 9 -> 4; 4, 5, 8 -> 1 + get(i + 3); else -> 5 }
             }
             out.toIntArray()
         }
@@ -367,6 +368,7 @@ object Bridge {
                 3 -> p.setShadowLayer(correctBlurRadius(e.float(r + 6)), e.float(r + 4), e.float(r + 5), e[r + 3])
                 4 -> p.fontFeatureSettings = e.string(r + 3)
                 5 -> p.textLocales = android.os.LocaleList.forLanguageTags(e.string(r + 3))
+                10 -> { p.textScaleX *= e.float(r + 3); p.textSkewX += e.float(r + 4) }
             }
         }
     }
@@ -394,6 +396,13 @@ object Bridge {
                 4 -> set(FontFeatureSpan(e.string(r + 3)), a, b)
                 5 -> set(LocaleSpan(android.os.LocaleList.forLanguageTags(e.string(r + 3))), a, b)
                 6 -> set(RelativeSizeSpan(e.float(r + 3)), a, b)
+                8 -> {
+                    val n = e[r + 8]
+                    set(ShaderBrushSpan(e[r + 4], e[r + 5], e.float(r + 6), FloatArray(4) { e.float(r + 9 + it) },
+                        IntArray(n) { e[r + 13 + it] }, FloatArray(n) { e.float(r + 13 + n + it) }), a, b)
+                }
+                9 -> set(DrawStyleSpan(e.float(r + 3), e[r + 4], e[r + 5], e.float(r + 6)), a, b)
+                10 -> { set(ScaleXSpan(e.float(r + 3)), a, b); set(SkewXSpan(e.float(r + 4)), a, b) }
                 7 -> set(PlaceholderSpan(if (e[r + 4] != 0) e.float(r + 3) else sp(e.float(r + 3)), e[r + 4] != 0,
                     if (e[r + 6] != 0) e.float(r + 5) else sp(e.float(r + 5)), e[r + 6] != 0, e[r + 7]), a, b)
             }
@@ -554,6 +563,8 @@ object Bridge {
         }
         if (!whole && spaced(s, p) > 0 && max > 0f) { max = ceil(max) + 1; if (width >= 0) max = minOf(max, width.toFloat()) }
         words.put(1, max.toRawBits())
+        // A span's gradient spans the whole paragraph (ShaderBrushSpan.size).
+        if (s is Spanned && n > 0) for (b in s.getSpans(0, s.length, ShaderBrushSpan::class.java)) b.setSize(l.width.toFloat(), l.getLineBottom(n - 1).toFloat())
         layouts.put(nextText, l)
         return nextText++
     }

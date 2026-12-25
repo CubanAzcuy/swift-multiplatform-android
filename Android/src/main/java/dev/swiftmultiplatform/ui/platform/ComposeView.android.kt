@@ -484,6 +484,7 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
             27 -> i += 2 + c[i + 1]
             28 -> i += 2
             29 -> i += 2 + c[i + 1]
+            30 -> i += 3
             else -> error("command ${c[i]}")
         }
         before?.let { drop(l, it) }
@@ -677,6 +678,7 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
     private val blendModes = android.graphics.BlendMode.values()
     /** The blend mode of the next drawings; null for the usual one. */
     private var blend: android.graphics.BlendMode? = null
+    private var textStyled = false; private var textStroke = -1f; private var textCap = 0
     private val picturePaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private fun play(cv: Canvas, l0: Layer) {
         var i = 0
@@ -710,7 +712,19 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
             27 -> { if (Build.VERSION.SDK_INT >= 33) HazeGlass.drawRim(cv, c, i + 2); i += 2 + c[i + 1] }
             13 -> {
                 val l = l0.texts[c[i + 1]]
-                l.paint.color = c[i + 4]; l.paint.blendMode = blend
+                val p = l.paint
+                p.color = c[i + 4]; p.blendMode = blend
+                // The text's brush and draw style, where command 30 came before it (AndroidTextPaint.setBrush and setDrawStyle).
+                p.shader = if (textStyled) paint.shader else null
+                p.style = if (textStyled && textStroke >= 0) Paint.Style.STROKE else Paint.Style.FILL
+                if (textStyled) {
+                    if (textStroke >= 0) {
+                        p.strokeWidth = textStroke
+                        p.strokeCap = when (textCap) { 1 -> Paint.Cap.ROUND; 2 -> Paint.Cap.SQUARE; else -> Paint.Cap.BUTT }
+                        p.strokeJoin = paint.strokeJoin; p.strokeMiter = paint.strokeMiter; p.pathEffect = paint.pathEffect
+                    } else p.pathEffect = null
+                    paint.shader = null; textStyled = false
+                }
                 cv.save(); cv.translate(g(i + 2), g(i + 3) + Bridge.tops[c[i + 1]]); Bridge.cuts[c[i + 1]].let { if (it > 0) cv.clipRect(0, -Bridge.tops[c[i + 1]], l.width, it) }; l.draw(cv); cv.restore(); i += 5
             }
             14 -> {
@@ -752,6 +766,7 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
                 i += 2 + c[i + 1]
             }
             25 -> { blend = if (c[i + 1] < 0) null else blendModes[c[i + 1]]; paint.blendMode = blend; i += 2 }
+            30 -> { textStroke = g(i + 1); textCap = c[i + 2]; textStyled = true; i += 3 }
             else -> error("command $op at $i")
         }
     }
