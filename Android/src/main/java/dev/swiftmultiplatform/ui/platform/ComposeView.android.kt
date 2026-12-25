@@ -362,7 +362,7 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
             if (n > 0) replay(n)
             if (anyRecorded) for (r in roots) restore(layer(r))
             val t2 = System.nanoTime()
-            accessibility.onFrame(); textOverlays.onFrame(); updateBack(); updateBarIcons()
+            accessibility.onFrame(); textOverlays.onFrame(); magnifiers.onFrame(); updateBack(); updateBarIcons()
             swiftNs += t1 - t0; replayNs += t2 - t1; recorded += if (n > 0) Bridge.stat(2) else 0; propsChanged += if (n > 0) Bridge.stat(3) else 0
             stages += intArrayOf(Bridge.stat(4), Bridge.stat(5), Bridge.stat(6))
             if (wanted && !holding) { postInvalidateOnAnimation() }
@@ -751,6 +751,7 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
     // Without the highlight Android would draw over all of it after a key press; what has the focus shows it itself (AndroidComposeView).
     init { isFocusable = true; isFocusableInTouchMode = true; defaultFocusHighlightEnabled = false }
     internal val textOverlays = AndroidTextFieldOverlays(this)
+    internal val magnifiers = dev.swiftmultiplatform.foundation.PlatformMagnifiers(this)
     private val autofillManager = AndroidAutofillManager(this)
     override fun onProvideAutofillVirtualStructure(structure: android.view.ViewStructure, flags: Int) {
         accessibility.populateViewStructure(structure)
@@ -758,7 +759,7 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
     override fun autofill(values: SparseArray<android.view.autofill.AutofillValue>) { mine { autofillManager?.performAutofill(values) } }
     /** As Compose's default ViewCompositionStrategy: the content ends with the window, unless a pooling container keeps the view. */
     override fun onDetachedFromWindow() {
-        super.onDetachedFromWindow(); folds.stop(); textOverlays.hide(); if (started) mine { Bridge.backCancelled() }; updateBack(false); inputManager.unregisterInputDeviceListener(inputDevices); viewTreeObserver.removeOnTouchModeChangeListener(touchMode)
+        super.onDetachedFromWindow(); folds.stop(); textOverlays.hide(); magnifiers.hide(); if (started) mine { Bridge.backCancelled() }; updateBack(false); inputManager.unregisterInputDeviceListener(inputDevices); viewTreeObserver.removeOnTouchModeChangeListener(touchMode)
         if (!isWithinPoolingContainer) end()
     }
     private fun end() {
