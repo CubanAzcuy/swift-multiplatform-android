@@ -58,6 +58,8 @@ import kotlin.math.ceil
 class ComposeView @JvmOverloads constructor(context: Context, attrs: android.util.AttributeSet? = null) : ViewGroup(context, attrs) {
     private class Layer(val id: Int, val owner: ComposeView) {
         var animates = false; val redraw = { owner.animate(this) }
+        /** GraphicsLayerV29's outsets: the node is that much larger than the layer, and its drawing moved in by them. */
+        var ol = 0; var ot = 0; var or = 0; var ob = 0; var paint: Paint? = null
         var parent: Layer? = null; var raised = false; var queued = false; var cut: Path? = null; var partClip = false
         /** The last frame in which something in it changed. */
         var changed = 0; var hazes: ArrayList<Haze>? = null
@@ -523,7 +525,8 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
         for (i in 0 until z.sources) {
             val s = layers[z.source(i)]?.node ?: continue
             if (z.source(i) in z.left) continue
-            cv.save(); cv.translate(z.sourceX(i) - s.left, z.sourceY(i) - s.top); cv.drawRenderNode(s); cv.restore()
+            val inset = layers[z.source(i)]!!
+            cv.save(); cv.translate(z.sourceX(i) - s.left - inset.ol, z.sourceY(i) - s.top - inset.ot); cv.drawRenderNode(s); cv.restore()
         }
         z.node.endRecording()
     }
@@ -550,7 +553,9 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
             15 -> i += 1
             17 -> i += 8 + c[i + 7]
             18 -> i += 3 + c[i + 2]
-            19 -> i += 2
+            19 -> i += 3
+            32 -> i += 3
+            31 -> i += 6 + 5 * c[i + 2] + c[i + 3]
             20 -> { if (c[i + 1] == 3) l.images.put(c[i + 4], AndroidImageBitmaps[c[i + 4]] ?: error("no image ${c[i + 4]}")); i += 8 + 2 * c[i + 3] }
             21 -> i += 8
             22 -> i += 11
@@ -574,24 +579,29 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
             1 -> {
                 val l = layer(w.get(i + 1)); val n = l.node; changed(l)
                 val x = f(i + 2).toInt(); val y = f(i + 3).toInt(); val ww = f(i + 4).toInt(); val hh = f(i + 5).toInt()
-                n.setPosition(x, y, x + ww, y + hh)
+                val ol = l.ol; val ot = l.ot
+                n.setPosition(x - ol, y - ot, x + ww + l.or, y + hh + l.ob)
                 n.translationX = f(i + 6); n.translationY = f(i + 7); n.scaleX = f(i + 8); n.scaleY = f(i + 9); n.rotationZ = f(i + 10)
-                n.pivotX = f(i + 11); n.pivotY = f(i + 12); n.alpha = f(i + 13); n.elevation = f(i + 15)
+                n.pivotX = f(i + 11) + ol; n.pivotY = f(i + 12) + ot; n.alpha = f(i + 13); n.elevation = f(i + 15)
                 val clip = f(i + 14)
-                n.clipToBounds = clip == 0f
+                // The clip is the layer's, not the outsets': a rectangle moved in by them when there are any.
+                val outsets = l.ol or l.ot or l.or or l.ob != 0
+                n.clipToBounds = clip == 0f && !outsets
+                if (clip == 0f && outsets) { side.set(ol, ot, ol + ww, ot + hh); n.setClipRect(side); l.partClip = true }
                 if (clip == -4f) {     // clipped to part of the layer: a carousel item's mask
-                    side.set(f(i + 16).toInt(), f(i + 17).toInt(), f(i + 18).toInt(), f(i + 19).toInt()); n.setClipRect(side)
+                    side.set(f(i + 16).toInt() + ol, f(i + 17).toInt() + ot, f(i + 18).toInt() + ol, f(i + 19).toInt() + ot); n.setClipRect(side)
                     l.partClip = true
-                } else if (l.partClip) { n.setClipRect(null); l.partClip = false }
+                } else if (l.partClip && !(clip == 0f && outsets)) { n.setClipRect(null); l.partClip = false }
                 if (clip == -2f || clip == -3f) {     // a scroll container: room for shadows across the scroll axis
                     val o = Math.round(30 * resources.displayMetrics.density); val ox = if (clip == -2f) o else 0; val oy = o - ox
-                    side.set(-ox, -oy, ww + ox, hh + oy); n.setClipRect(side)
+                    side.set(ol - ox, ot - oy, ol + ww + ox, ot + hh + oy); n.setClipRect(side)
                 }
                 val r = f(i + 16); val even = r >= 0 && r == f(i + 17) && r == f(i + 18) && r == f(i + 19)
                 var own: Path? = null
                 if (clip > 0 || n.elevation > 0) {        // a shadow falls from the outline, clipped or not
-                    if (even) l.outline.setRoundRect(0, 0, ww, hh, r) else {
+                    if (even) l.outline.setRoundRect(ol, ot, ol + ww, ot + hh, r) else {
                         own = if (r.isNaN()) free!! else corners(ww.toFloat(), hh.toFloat(), i + 16)
+                        if (ol != 0 || ot != 0) own = Path().also { own!!.offset(ol.toFloat(), ot.toFloat(), it) }
                         if (Build.VERSION.SDK_INT >= 30) l.outline.setPath(own) else if (own.isConvex) l.outline.setConvexPath(own) else l.outline.setEmpty()
                     }
                     l.outline.alpha = 1f; n.setOutline(l.outline)
@@ -620,12 +630,29 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
             10 -> { dev.swiftmultiplatform.foundation.OverscrollEffects.remove(w.get(i + 1)); i += 2 }
             8 -> { val n = w.get(i + 1); c = IntArray(n + 1) { w.get(i + 1 + it) }; readPath(0); free = Path(path); i += 2 + n }
             6 -> { val from = i + 2; roots = IntArray(w.get(i + 1)) { w.get(from + it) }; i = from + roots.size }
-            11 -> {      // GraphicsLayerV29: rotationX, rotationY, cameraDistance, compositingStrategy
+            11 -> {      // GraphicsLayerV29: rotationX, rotationY, cameraDistance, compositingStrategy, blendMode, outsets, colorFilter
                 val l = layer(w.get(i + 1)); val n = l.node; changed(l)
                 n.rotationX = f(i + 2); n.rotationY = f(i + 3); n.setCameraDistance(f(i + 4))
-                val strategy = w.get(i + 5)
-                n.setUseCompositingLayer(strategy == 1, null); n.setHasOverlappingRendering(strategy != 2)
-                i += 6
+                val strategy = w.get(i + 5); val mode = w.get(i + 6)
+                val ol = f(i + 7).toInt(); val ot = f(i + 8).toInt(); val or = f(i + 9).toInt(); val ob = f(i + 10).toInt()
+                if (ol != l.ol || ot != l.ot || or != l.or || ob != l.ob) {
+                    l.ol = ol; l.ot = ot; l.or = or; l.ob = ob
+                    if (l.commands.isNotEmpty() && !l.queued) { l.queued = true; toRecord += l }
+                }
+                val kind = w.get(i + 11); val count = w.get(i + 12)
+                // obtainLayerPaint, requiresCompositingLayer, applyCompositingStrategy.
+                if (mode >= 0 || kind != 0 || l.paint != null) {
+                    val p = l.paint ?: Paint().also { l.paint = it }
+                    p.blendMode = if (mode >= 0) blendModes[mode] else null
+                    p.colorFilter = when (kind) {
+                        1 -> android.graphics.BlendModeColorFilter(w.get(i + 13), blendModes[w.get(i + 14)])
+                        2 -> ColorMatrixColorFilter(FloatArray(20) { f(i + 13 + it) })
+                        else -> null
+                    }
+                }
+                val offscreen = mode >= 0 || kind != 0 || strategy == 1
+                n.setUseCompositingLayer(offscreen, l.paint); n.setHasOverlappingRendering(offscreen || strategy != 2)
+                i += 13 + count
             }
             else -> error("op $op at $i of $count")
         }
@@ -716,6 +743,7 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
     }
     private fun record(l0: Layer) {
         val cv = l0.node.beginRecording(); c = l0.commands
+        if (l0.ol != 0 || l0.ot != 0) cv.translate(l0.ol.toFloat(), l0.ot.toFloat())
         l0.cut?.let { cv.clipPath(it) }
         val edges = if (c.size > 1 && c[0] == 28) dev.swiftmultiplatform.foundation.OverscrollEffects[c[1]] else null
         if (edges == null) play(cv, l0) else {
@@ -755,6 +783,7 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
     /** The blend mode of the next drawings; null for the usual one. */
     private var blend: android.graphics.BlendMode? = null
     private var textStyled = false; private var textStroke = -1f; private var textCap = 0
+    private var shrink = 0f
     private val picturePaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private fun play(cv: Canvas, l0: Layer) {
         var i = 0
@@ -816,6 +845,11 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
                 paint.strokeCap = when (c[i + 4]) { 1 -> Paint.Cap.ROUND; 2 -> Paint.Cap.SQUARE; else -> Paint.Cap.BUTT }
                 val even = c[i + 3] != 0; val x = g(i + 5); val y = g(i + 6); i = readPath(i + 7)
                 path.fillType = if (even) Path.FillType.EVEN_ODD else Path.FillType.WINDING
+                if (shrink > 0) {       // InnerShadowPainter's path with its spread taken off
+                    val outline = Path()
+                    Paint().apply { style = Paint.Style.STROKE; strokeWidth = shrink * 2 }.getFillPath(path, outline)
+                    path.op(outline, Path.Op.DIFFERENCE)
+                }
                 cv.translate(x, y); cv.drawPath(path, paint); cv.translate(-x, -y); paint.shader = null
             }
             18 -> { val diff = c[i + 1] != 0; i = readPath(i + 2); cv.save(); if (diff) cv.clipOutPath(path) else cv.clipPath(path) }
@@ -828,7 +862,34 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
                 cv.drawArc(g(i + 5), g(i + 6), g(i + 7), g(i + 8), g(i + 9), g(i + 10), c[i + 4] != 0, paint)
                 paint.shader = null; i += 11
             }
-            19 -> { cv.saveLayerAlpha(null, (g(i + 1) * 255).toInt()); i += 2 }
+            19 -> {
+                val alpha = (g(i + 1) * 255).toInt()
+                if (c[i + 2] < 0) cv.saveLayerAlpha(null, alpha)
+                else cv.saveLayer(null, Paint().apply { this.alpha = alpha; blendMode = blendModes[c[i + 2]] })
+                i += 3
+            }
+            31 -> {      // Canvas.drawVertices: mode, corners, indices, textured, paint alpha, x y, u v, colours, indices
+                val n = c[i + 2]; val m = c[i + 3]
+                var at = i + 6
+                val positions = FloatArray(n * 2) { g(at + it) }; at += n * 2
+                val textures = FloatArray(n * 2) { g(at + it) }; at += n * 2
+                // Before Android Q the colours are read as far as the positions go (AndroidCanvas).
+                val colors = IntArray(n * 2).also { a -> for (k in 0 until n) a[k] = c[at + k] }; at += n
+                val indices = ShortArray(m) { c[at + it].toShort() }; at += m
+                val mode = when (c[i + 1]) { 1 -> Canvas.VertexMode.TRIANGLE_STRIP; 2 -> Canvas.VertexMode.TRIANGLE_FAN; else -> Canvas.VertexMode.TRIANGLES }
+                val shader = if (c[i + 4] != 0) paint.shader else null
+                val vertexPaint = Paint().apply { this.shader = shader; alpha = (g(i + 5) * 255).toInt(); blendMode = blend }
+                cv.drawVertices(mode, n * 2, positions, 0, if (shader != null) textures else null, 0, colors, 0,
+                    if (m > 0) indices else null, 0, m, vertexPaint)
+                paint.shader = null
+                i = at
+            }
+            32 -> {      // the BlurFilter of a shadow, and how far a path is shrunk before it
+                val r = g(i + 1)
+                paint.maskFilter = if (r > 0) android.graphics.BlurMaskFilter(r, android.graphics.BlurMaskFilter.Blur.NORMAL) else null
+                shrink = g(i + 2)
+                i += 3
+            }
             23 -> { picture(cv, l0, i); i += 11 + c[i + 10] }
             24 -> { image(cv, l0.images[c[i + 1]] ?: AndroidImageBitmaps[c[i + 1]]!!, i); i += 14 + c[i + 13] }
             28 -> i += 2          // see record
