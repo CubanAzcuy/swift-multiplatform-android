@@ -324,6 +324,7 @@ object Bridge {
         // "android:copy" is one of the system's own.
         val system = name.startsWith("android:")
         if (name == "locales:") return android.os.LocaleList.getDefault().toLanguageTags()
+        if (name.startsWith("font:")) return dev.swiftmultiplatform.ui.text.font.AndroidFontLoader.command(context(), name.substring(5), ::face)
         if (name.startsWith("res:")) return dev.swiftmultiplatform.ui.res.answerResource(context(), name.substring(4))
         if (name.startsWith("calendar:")) return dev.swiftmultiplatform.material3.internal.CalendarModelImpl.answer(context(), name.substring(9))
         val c = context(); val id = c.resources.getIdentifier(if (system) name.substring(8) else name, "string", if (system) "android" else c.packageName)
@@ -496,6 +497,10 @@ object Bridge {
         }
         return s
     }
+    /** A typeface made in Kotlin, which Swift then names with `Typeface(name:)` or `Font(name)`. */
+    @JvmStatic fun registerTypeface(name: String, typeface: Typeface) { dev.swiftmultiplatform.ui.text.font.AndroidFontLoader.kept[name] = typeface }
+    /** A font asked for by Swift has arrived, or [failure] says why not. */
+    @JvmStatic external fun fontLoaded(id: Int, failure: String?)
     /** A face's name or file and variation settings; see FontFaces in Swift. */
     @JvmStatic private external fun fontFace(code: Int): String?
     private val faces = SparseArray<Typeface>()
@@ -514,6 +519,8 @@ object Bridge {
         val c = context()
         fun built(b: Typeface.Builder) = b.apply { if (settings.isNotEmpty()) setFontVariationSettings(settings) }.build()
         return runCatching {
+            dev.swiftmultiplatform.ui.text.font.AndroidFontLoader.kept[name]?.let { return@runCatching it }
+            if (name.startsWith("res:")) return@runCatching dev.swiftmultiplatform.ui.text.font.AndroidFontLoader.withSettings(c.resources.getFont(name.substring(4).toInt()), settings)
             if (name.startsWith("/")) return@runCatching built(Typeface.Builder(name))
             @Suppress("DiscouragedApi") val res = c.resources.getIdentifier(name.substringBeforeLast('.').lowercase(), "font", c.packageName)
             if (res != 0) return@runCatching c.resources.getFont(res)
