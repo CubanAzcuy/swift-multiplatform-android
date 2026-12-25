@@ -374,6 +374,12 @@ object Bridge {
     private var nextLifecycle = -1
     private var nextSavedStateOwner: androidx.savedstate.SavedStateRegistryOwner? = null
     @JvmStatic fun nextViewLifecycle(state: Int) { nextLifecycle = state }
+    // rememberSaveable's Parcelables and a saveable page's SavedStateRegistryOwner (SaveableStateRegistryWrapper).
+    @JvmStatic fun parcelText(value: Any?): String = dev.swiftmultiplatform.runtime.saveable.parcelText(value)
+    @JvmStatic fun parcelValue(text: String): Any? = dev.swiftmultiplatform.runtime.saveable.parcelValue(text)
+    @JvmStatic fun isParcelable(value: Any?): Boolean = value is android.os.Parcelable
+    @JvmStatic fun saveablePageOwner(restored: String): Any = dev.swiftmultiplatform.runtime.saveable.SaveableStateRegistryWrapper(restored)
+    @JvmStatic fun savePageOwner(owner: Any?): String = (owner as? dev.swiftmultiplatform.runtime.saveable.SaveableStateRegistryWrapper)?.save() ?: ""
     @JvmStatic fun nextViewSavedStateOwner(owner: Any?) { nextSavedStateOwner = owner as? androidx.savedstate.SavedStateRegistryOwner }
     @JvmStatic fun removeView(id: Int) { host?.unhost(id) }
     @JvmStatic fun measureView(id: Int, minW: Int, maxW: Int, minH: Int, maxH: Int): Long = host?.holders?.get(id)?.measureFor(minW, maxW, minH, maxH) ?: 0
