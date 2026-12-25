@@ -58,6 +58,8 @@ internal class DialogLayout(host: ComposeView, entry: WindowEntry) : PopupLayout
         val w = window
         val p = w.attributes
         p.windowAnimations = 0
+        // DialogProperties.windowType; a window that is up keeps the one it has.
+        if (!made) p.type = entry.type
         p.softInputMode = WindowParams.SOFT_INPUT_ADJUST_RESIZE
         if (Build.VERSION.SDK_INT >= 28) p.layoutInDisplayCutoutMode = if (Build.VERSION.SDK_INT >= 30) WindowParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
             else WindowParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES

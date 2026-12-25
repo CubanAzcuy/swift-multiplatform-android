@@ -55,6 +55,7 @@ internal class AndroidAutofillManager(private val view: ComposeView) {
             14 -> m.commit()
             15 -> m.cancel()
             16 -> m.notifyViewVisibilityChanged(view, id, false)
+            61 -> m.notifyValueChanged(view, id, AutofillValue.forToggle(b != 0))
         }
     }
     private val at = IntArray(2)

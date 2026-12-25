@@ -86,6 +86,13 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
     }
     /** Ends the content here; it starts again at the next layout. */
     fun disposeComposition() = end()
+    /** AbstractComposeView.createComposition: composes now rather than at the first measure or layout. */
+    fun createComposition() {
+        check(isAttachedToWindow) { "createComposition requires the View to be attached to a window" }
+        if (started) return
+        val m = resources.displayMetrics
+        start(if (width > 0) width else m.widthPixels, if (height > 0) height else m.heightPixels)
+    }
     /** Whether there is a composition, as AbstractComposeView.hasComposition. */
     val hasComposition: Boolean get() = started
     val holders = SparseArray<ViewHolder>()
@@ -280,6 +287,8 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
         val wm = MeasureSpec.getMode(ws); val hm = MeasureSpec.getMode(hs)
         var w = MeasureSpec.getSize(ws); var h = MeasureSpec.getSize(hs)
         val exact = wm == MeasureSpec.EXACTLY && hm == MeasureSpec.EXACTLY
+        // Another padding is part of what is measured.
+        if (started && sentPadding != padding()) sendWindow(windowSize.first, windowSize.second)
         // To measure the content it has to be there. Until the view has its size, an open side counts as the screen's.
         if (!exact && !started && isAttachedToWindow) {
             val m = resources.displayMetrics
@@ -298,15 +307,21 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
         natives.layout(0, 0, r - l, b - t)
         if (r <= l || b <= t) return
         if (started && changed) post { updateArea() }
-        if (!started) start(r - l, b - t) else if (changed || windowSize != (r - l to b - t)) sendWindow(r - l, b - t)
+        if (!started) start(r - l, b - t) else if (changed || windowSize != (r - l to b - t) || sentPadding != padding()) sendWindow(r - l, b - t)
     }
     /** The size Swift was last told. */
     private var windowSize = 0 to 0
+    private var sentPadding = listOf(0, 0, 0, 0)
+    private fun padding() = listOf(paddingLeft, paddingTop, paddingRight, paddingBottom)
     private fun start(w: Int, h: Int) {
         started = true; Bridge.started(this)
         mine {
             writeWindow(w, h); val tree = treeState.restore()
             val models = ViewModelNumber.of(this@ComposeView) ?: activity?.let { ActivityStores.of(it) } ?: 0
+            // Inside an AndroidView the content takes what is provided around that (WindowRecomposer's parent in the view tree).
+            var above = parent
+            while (above != null && above !is ViewHolder) above = above.parent
+            (above as? ViewHolder)?.let { Bridge.parentComposition(it.viewId) }
             Bridge.start(number, screen, models, Bridge.text, savedState ?: tree); savedState = null
             Bridge.lifecycle(lifecycle); insetsListener.send(); updatePosition(true)
             contentCapture?.setStarted(lifecycle >= 2)
@@ -316,7 +331,7 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
 
     // The window: size and settings, insets, lifecycle, saved state, Back.
     private fun writeWindow(w: Int, h: Int) {
-        windowSize = w to h
+        windowSize = w to h; sentPadding = padding()
         val c = resources.configuration; val m = accessibility.manager
         var f = 0
         if (c.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK == android.content.res.Configuration.UI_MODE_NIGHT_YES) f = f or 1
@@ -344,7 +359,7 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
         val v = android.view.ViewConfiguration.get(context); val pen = Build.VERSION.SDK_INT >= 34
         return intArrayOf(android.view.ViewConfiguration.getLongPressTimeout(), android.view.ViewConfiguration.getDoubleTapTimeout(), v.scaledTouchSlop,
             v.scaledMaximumFlingVelocity, v.scaledMinimumFlingVelocity, if (pen) v.scaledHandwritingSlop else -1, if (pen) v.scaledHandwritingGestureLineMargin else -1,
-            fontWeightAdjustment(), context.readAnimationScale().toRawBits(), *configurationWords(resources.configuration))
+            fontWeightAdjustment(), context.readAnimationScale().toRawBits(), *configurationWords(resources.configuration), paddingLeft, paddingTop, paddingRight, paddingBottom)
     }
     /** AndroidFontResolveInterceptor's getFontWeightAdjustment: 0 before Android 12 or when not set. */
     private fun fontWeightAdjustment(): Int {
@@ -1141,7 +1156,7 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
             6 -> performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
             7 -> performHapticFeedback(feedbackConstantOrFallback(a))
             8 -> { wantsKeyboard = false; imm.hideSoftInputFromWindow(inputView.windowToken, 0) }
-            in 10..16 -> autofillManager.call(what, a, b, c, d)
+            in 10..16, 61 -> autofillManager.call(what, a, b, c, d)
             // Sent after a frame, when the field's input connection is there.
             17 -> if (Build.VERSION.SDK_INT >= 34) postOnAnimation { imm.startStylusHandwriting(inputView) }
             9 -> { darkBarIcons = a != 0; applyBarIcons() }
