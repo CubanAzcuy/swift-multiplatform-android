@@ -220,7 +220,37 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
     /** A field of this view gives up the focus when another view takes it. */
     override fun onFocusChanged(gain: Boolean, direction: Int, previous: Rect?) {
         super.onFocusChanged(gain, direction, previous)
-        if (!gain && started && !hasFocus()) mine { if (Bridge.hasField()) Bridge.clearFocus() }
+        if (!gain && started && !hasFocus()) mine { Bridge.clearFocus() }
+        // AndroidComposeView.requestFocus: a direction key that brings the focus here gives it to what is first on that side.
+        else if (gain && started && !focusingSelf && !isInTouchMode) mine {
+            Bridge.enterFocus(direction, previous != null, previous?.left ?: 0, previous?.top ?: 0, previous?.right ?: 0, previous?.bottom ?: 0)
+        }
+    }
+    /** Set while the view asks for the focus itself: no direction key brought it. */
+    private var focusingSelf = false
+    /** True if the view has the focus itself afterwards. */
+    internal fun takeFocus(): Boolean { focusingSelf = true; try { return requestFocus() } finally { focusingSelf = false } }
+    /** AndroidComposeView's findNextNonChildView: the next view in [direction] that isn't in this one. */
+    internal fun leave(direction: Int): Boolean {
+        val root = rootView as ViewGroup
+        var next: View? = this
+        while (next != null) {
+            next = android.view.FocusFinder.getInstance().findNextFocus(root, next, direction)
+            if (next === this) return false
+            if (next != null && !contains(next)) return next.requestFocus(direction)
+        }
+        return false
+    }
+    private fun contains(v: View) = generateSequence(v.parent) { it.parent }.any { it === this }
+    /** From an embedded view the search goes on in the content, whose targets Android doesn't see. */
+    override fun focusSearch(focused: View?, direction: Int): View? {
+        if (!started || focused == null || focused === this) return super.focusSearch(focused, direction)
+        val holder = (0 until holders.size()).map { holders.valueAt(it) }.firstOrNull { h -> generateSequence(focused.parent) { it.parent }.any { it === h } }
+            ?: return super.focusSearch(focused, direction)
+        // Within the view first.
+        android.view.FocusFinder.getInstance().findNextFocus(holder, focused, direction)?.takeIf { it !== focused }?.let { return it }
+        if (mine { Bridge.moveFocusFromView(direction) }) return findFocus() ?: this
+        return super.focusSearch(focused, direction)
     }
     fun swiftWantsFrame() { if (!wanted) { wanted = true; if (!holding) frames.schedule() } }
     private val frames = AndroidUiFrameClock(this) { if (started && lifecycle >= 2 && isAttachedToWindow && wanted && !holding) mine { runFrame() } }
@@ -483,7 +513,7 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
         treeLifecycle.attach(activity); context.registerComponentCallbacks(trimmed)
         viewTreeObserver.addOnGlobalLayoutListener(layoutWatch); viewTreeObserver.addOnScrollChangedListener(scrollWatch)
         activity?.let { folds.start(it) }
-        if (rootView.findFocus() == null) requestFocus()       // the first view in the window; a second one doesn't take it away
+        if (rootView.findFocus() == null) takeFocus()          // the first view in the window; a second one doesn't take it away
         if (hasWindowFocus() && lifecycle < 3) lifecycle = 3
         if (!started) requestLayout()
         sendWindow(); invalidate()
@@ -1016,6 +1046,7 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
             23 -> if (Build.VERSION.SDK_INT >= 33) preferKeepClearRects = preferKeepClearRects + Rect(a, b, c, d)
             24 -> if (Build.VERSION.SDK_INT >= 33) preferKeepClearRects = preferKeepClearRects - Rect(a, b, c, d)
             29 -> requestLayout()
+            30 -> if (!hasFocus()) takeFocus()
             // SecureFlagPolicy.swift. A window that the app made secure itself stays so.
             25 -> activity?.window?.let { w ->
                 val flag = android.view.WindowManager.LayoutParams.FLAG_SECURE

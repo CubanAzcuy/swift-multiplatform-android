@@ -83,13 +83,16 @@ class ViewHolder(context: Context, val view: View, private val host: ComposeView
     private fun contains(v: View?): Boolean = v != null && v !== this && generateSequence(v.parent) { it.parent }.any { it === this }
     override fun onAttachedToWindow() { super.onAttachedToWindow(); viewTreeObserver.addOnGlobalFocusChangeListener(focusListener) }
     override fun onDetachedFromWindow() { viewTreeObserver.removeOnGlobalFocusChangeListener(focusListener); super.onDetachedFromWindow() }
-    /** View.requestInteropFocus */
-    fun requestInteropFocus(direction: Int): Boolean {
+    /** View.requestInteropFocus; [rect] is what had the focus, seen from the view. */
+    fun requestInteropFocus(direction: Int, rect: Rect?): Boolean {
         val v = view
-        if (v.isFocused || v.hasFocus()) return true
-        if (direction == 0) return v.requestFocus()
-        if (v !is ViewGroup || v.isFocusable) return v.requestFocus(direction)
-        return android.view.FocusFinder.getInstance().findNextFocus(v, null, direction)?.requestFocus(direction) ?: v.requestFocus(direction)
+        return when {
+            v.isFocused || v.hasFocus() -> true
+            direction == 0 -> v.requestFocus()
+            v !is ViewGroup || v.isFocusable -> v.requestFocus(direction, rect)
+            rect != null -> android.view.FocusFinder.getInstance().findNextFocusFromRect(v, rect, direction)?.requestFocus(direction, rect) ?: v.requestFocus(direction, rect)
+            else -> android.view.FocusFinder.getInstance().findNextFocus(v, null, direction)?.requestFocus(direction) ?: v.requestFocus(direction)
+        }
     }
 
     fun recordIfNeeded() {
