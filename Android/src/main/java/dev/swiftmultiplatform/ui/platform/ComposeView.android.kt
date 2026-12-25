@@ -1068,7 +1068,7 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
                         p.strokeJoin = paint.strokeJoin; p.strokeMiter = paint.strokeMiter; p.pathEffect = paint.pathEffect
                     } else p.pathEffect = null
                     paint.shader = null; textStyled = false
-                }
+                } else if (p.pathEffect != null) p.pathEffect = null       // one layout may be drawn with and without
                 cv.save(); cv.translate(g(i + 2), g(i + 3) + Bridge.tops[c[i + 1]]); Bridge.cuts[c[i + 1]].let { if (it > 0) cv.clipRect(0, -Bridge.tops[c[i + 1]], l.width, it) }; l.draw(cv); cv.restore(); i += 5
             }
             14 -> {
