@@ -91,7 +91,7 @@ class AndroidTextContextMenuToolbarProvider(private val view: ComposeView) {
             menu.add(3, order, order++, r.loadLabel(view.context.packageManager).toString()).apply {
                 setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
                 setOnMenuItemClickListener {
-                    val i = processText().putExtra(Intent.EXTRA_PROCESS_TEXT_READONLY, items and 1 == 0 && items and 4 == 0).putExtra(Intent.EXTRA_PROCESS_TEXT, text.substring(min, max)).setClassName(r.activityInfo.packageName, r.activityInfo.name)
+                    val i = processText().putExtra(Intent.EXTRA_PROCESS_TEXT_READONLY, items and 1 != 0 || items and 4 != 0).putExtra(Intent.EXTRA_PROCESS_TEXT, text.substring(min, max)).setClassName(r.activityInfo.packageName, r.activityInfo.name)
                     view.context.startActivity(i); mode?.finish(); true
                 }
             }
