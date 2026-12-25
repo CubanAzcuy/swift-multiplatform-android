@@ -81,6 +81,21 @@ internal class WindowRecomposer(val root: View) : CompositionContext(++lastNumbe
     private var posted = false
     private var cancelled = false
     private val lifecycle = root.findViewTreeLifecycleOwner()?.lifecycle
+    /** Compose needs a lifecycle in the view tree. Here a plain Activity will do: its start and stop say when to pause. */
+    private val activity: android.app.Activity? = if (lifecycle != null) null else {
+        var c: android.content.Context? = root.context
+        while (c !is android.app.Activity && c is android.content.ContextWrapper) c = c.baseContext
+        c as? android.app.Activity
+    }
+    private val watch = object : android.app.Application.ActivityLifecycleCallbacks {
+        override fun onActivityCreated(a: android.app.Activity, b: android.os.Bundle?) {}
+        override fun onActivityStarted(a: android.app.Activity) { if (a === activity) Bridge.pauseRecomposer(number, false) }
+        override fun onActivityResumed(a: android.app.Activity) {}
+        override fun onActivityPaused(a: android.app.Activity) {}
+        override fun onActivityStopped(a: android.app.Activity) { if (a === activity) Bridge.pauseRecomposer(number, true) }
+        override fun onActivitySaveInstanceState(a: android.app.Activity, b: android.os.Bundle) {}
+        override fun onActivityDestroyed(a: android.app.Activity) { if (a === activity) cancel() }
+    }
 
     init {
         all.put(number, this)
@@ -89,6 +104,7 @@ internal class WindowRecomposer(val root: View) : CompositionContext(++lastNumbe
             if (!it.currentState.isAtLeast(Lifecycle.State.STARTED)) Bridge.pauseRecomposer(number, true)
             it.addObserver(this)
         }
+        activity?.application?.registerActivityLifecycleCallbacks(watch)
     }
 
     fun request() { if (!posted && !cancelled) { posted = true; Choreographer.getInstance().postFrameCallback(this) } }
@@ -117,6 +133,7 @@ internal class WindowRecomposer(val root: View) : CompositionContext(++lastNumbe
         cancelled = true
         root.removeOnAttachStateChangeListener(this)
         lifecycle?.removeObserver(this)
+        activity?.application?.unregisterActivityLifecycleCallbacks(watch)
         if (root.compositionContext === this) root.compositionContext = null
         all.remove(number)
         Bridge.cancelRecomposer(number)
