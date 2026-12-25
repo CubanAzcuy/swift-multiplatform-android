@@ -655,11 +655,19 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
         getLocationOnScreen(positionNow)
         val w = rootView.width; val h = rootView.height
         updateArea()
-        if (!force && wx == position[0] && wy == position[1] && positionNow[0] == position[2] && positionNow[1] == position[3] && w == position[4] && h == position[5]) return
+        // How this view and what it is in are scaled or turned (the linear part of the view-to-window matrix).
+        viewToWindow.reset()
+        var v: View? = this
+        while (v != null) { viewToWindow.postConcat(v.matrix); v = v.parent as? View }
+        viewToWindow.getValues(viewToWindowValues)
+        val turned = !viewToWindowValues.contentEquals(sentViewToWindow)
+        if (!force && !turned && wx == position[0] && wy == position[1] && positionNow[0] == position[2] && positionNow[1] == position[3] && w == position[4] && h == position[5]) return
+        viewToWindowValues.copyInto(sentViewToWindow)
         windows.reposition()
         position[0] = wx; position[1] = wy; position[2] = positionNow[0]; position[3] = positionNow[1]; position[4] = w; position[5] = h
-        mine { Bridge.positionChanged(wx, wy, positionNow[0], positionNow[1], w, h) }
+        mine { Bridge.positionChanged(wx, wy, positionNow[0], positionNow[1], w, h, sentViewToWindow[Matrix.MSCALE_X], sentViewToWindow[Matrix.MSKEW_Y], sentViewToWindow[Matrix.MSKEW_X], sentViewToWindow[Matrix.MSCALE_Y]) }
     }
+    private val viewToWindow = Matrix(); private val viewToWindowValues = FloatArray(9); private val sentViewToWindow = FloatArray(9)
     private val layoutWatch = android.view.ViewTreeObserver.OnGlobalLayoutListener { updatePosition() }
     private val scrollWatch = android.view.ViewTreeObserver.OnScrollChangedListener { updatePosition() }
 
