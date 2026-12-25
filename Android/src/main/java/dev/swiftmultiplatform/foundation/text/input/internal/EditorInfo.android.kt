@@ -91,6 +91,8 @@ fun EditorInfo.update(text: CharSequence, s: ImeState, strings: List<String> = e
     // shouldEnableStylusHandwriting: not for passwords.
     val handwriting = s.keyboardType !in intArrayOf(Keyboard.PASSWORD, Keyboard.NUMBER_PASSWORD, 10, 23, 24, 25)
     if (Build.VERSION.SDK_INT >= 35) isStylusHandwritingEnabled = handwriting
+    // EditorInfoCompat.setStylusHandwritingEnabled, which core 1.8.0 does not have: the flag keyboards read below Android 15.
+    (extras ?: android.os.Bundle().also { extras = it }).putBoolean("androidx.core.view.inputmethod.EditorInfoCompat.STYLUS_HANDWRITING_ENABLED", handwriting)
     if (Build.VERSION.SDK_INT >= 34 && handwriting) HandwritingEditorInfo.setGestures(this)
 }
 @androidx.annotation.RequiresApi(34)
