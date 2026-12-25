@@ -30,14 +30,14 @@ internal class MotionEventAdapter {
     private var previousToolType = -1
     private var previousSource = -1
 
-    /** True while something in the content moves with the finger. */
-    fun send(e: MotionEvent): Boolean {
+    /** Bits as [Bridge.touch] answers them. */
+    fun send(e: MotionEvent): Int {
         val action = when (e.actionMasked) {
             ACTION_DOWN, ACTION_POINTER_DOWN -> 0
             ACTION_UP, ACTION_POINTER_UP -> 1
             ACTION_MOVE -> 2
             ACTION_CANCEL -> 3
-            else -> return false
+            else -> return 0
         }
         clearOnDeviceChange(e)
         if (action == 0) { val p = e.getPointerId(e.actionIndex); if (ids.indexOfKey(p) < 0) ids.put(p, nextId++) }
@@ -50,6 +50,7 @@ internal class MotionEventAdapter {
         w.put(e.pointerCount * 5, e.buttonState); w.put(e.pointerCount * 5 + 1, e.metaState)
         w.put(e.pointerCount * 5 + 2, java.lang.Float.floatToRawIntBits(handwritingSlop))
         w.put(e.pointerCount * 5 + 3, if (android.os.Build.VERSION.SDK_INT >= 29) e.classification else 0)
+        for (i in 0 until e.pointerCount) w.put(e.pointerCount * 5 + 4 + i, e.getPointerId(i))
         val changed = composeId(e.getPointerId(e.actionIndex))
         if (action == 3) ids.clear()
         removeStaleIds(e)

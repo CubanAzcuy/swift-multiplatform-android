@@ -164,7 +164,20 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
     fun unhost(id: Int) { val h = holders[id] ?: return; if (h.hasFocus()) h.clearFocus(); holders.remove(id); h.removeAllViews(); natives.removeView(h) }
     /** The touch that Swift is being told about. */
     private var touching: MotionEvent? = null
-    fun touchView(id: Int, cancel: Boolean): Boolean { val h = holders[id] ?: return false; return h.touch(touching ?: return false, cancel) }
+    fun touchView(id: Int, cancel: Boolean): Boolean {
+        val h = holders[id] ?: return false
+        touching?.let { return h.touch(it, cancel) }
+        if (!cancel) return false
+        // Cancelled outside a touch, a view that leaves the content for one (emptyCancelMotionEventScope).
+        val now = android.os.SystemClock.uptimeMillis()
+        val e = MotionEvent.obtain(now, now, MotionEvent.ACTION_CANCEL, 0f, 0f, 0)
+        e.source = android.view.InputDevice.SOURCE_UNKNOWN
+        return h.touch(e, true).also { e.recycle() }
+    }
+    fun motionEvent(time: Long, dx: Float, dy: Float, cancel: Boolean): MotionEvent? {
+        val t = touching?.takeIf { it.eventTime == time } ?: return null
+        return MotionEvent.obtain(t).apply { offsetLocation(dx, dy); if (cancel) action = MotionEvent.ACTION_CANCEL }
+    }
     /** A native view took the focus: a Swift text field gives it up. */
     override fun requestChildFocus(child: View, focused: View) { if (started) mine { if (Bridge.hasField()) Bridge.clearFocus() }; super.requestChildFocus(child, focused) }
     /** A field of this view gives up the focus when another view takes it. */
@@ -830,9 +843,12 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
     override fun onInterceptTouchEvent(e: MotionEvent) = true
     override fun onTouchEvent(e: MotionEvent): Boolean {
         touching = e
-        if (started && mine { motionEventAdapter.send(e) }) parent?.requestDisallowInterceptTouchEvent(true)
+        // AndroidComposeView.dispatchTouchEvent: a parent view may not take over what moves here, and a touch that nothing here
+        // listens to is for the views behind.
+        val result = if (started) mine { motionEventAdapter.send(e) } else 0
         touching = null
-        return true
+        if (result and 2 != 0) parent?.requestDisallowInterceptTouchEvent(true)
+        return result and 1 != 0
     }
 }
 

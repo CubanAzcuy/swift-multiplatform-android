@@ -118,7 +118,8 @@ object Bridge {
     }
     @JvmStatic external fun frame(buffer: ByteBuffer, nanos: Long): Int
     @JvmStatic external fun copy(buffer: ByteBuffer): Int
-    @JvmStatic external fun touch(action: Int, changed: Int, count: Int, uptime: Long): Boolean
+    /** Bit 0: something here takes the gesture. Bit 1: something here moved with a finger. */
+    @JvmStatic external fun touch(action: Int, changed: Int, count: Int, uptime: Long): Int
     fun writeWindow(w: Int, h: Int, density: Float, fontScale: Float, flags: Int, dialogWidth: Int, folds: IntArray, touch: IntArray) {
         words.put(6, folds.size / 5); for (i in folds.indices) words.put(7 + i, folds[i])
         for (i in touch.indices) words.put(7 + folds.size + i, touch[i])
@@ -282,6 +283,8 @@ object Bridge {
     @JvmStatic fun removeView(id: Int) { host?.unhost(id) }
     @JvmStatic fun measureView(id: Int, minW: Int, maxW: Int, minH: Int, maxH: Int): Long = host?.holders?.get(id)?.measureFor(minW, maxW, minH, maxH) ?: 0
     @JvmStatic fun touchView(id: Int, cancel: Boolean): Boolean = host?.touchView(id, cancel) ?: false
+    /** The touch Swift is being told about, moved by [dx], [dy] (PointerInteropUtils); null once it is over. */
+    @JvmStatic fun motionEvent(time: Long, dx: Float, dy: Float, cancel: Boolean): MotionEvent? = host?.motionEvent(time, dx, dy, cancel)
     @JvmStatic fun saveView(id: Int): ByteArray? {
         val v = host?.holders?.get(id)?.view ?: return null
         val all = SparseArray<android.os.Parcelable>(); v.saveHierarchyState(all)
