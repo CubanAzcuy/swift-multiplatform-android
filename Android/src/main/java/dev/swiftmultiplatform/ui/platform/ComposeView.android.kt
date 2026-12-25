@@ -166,14 +166,15 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
             val exit = e.actionMasked == MotionEvent.ACTION_HOVER_EXIT
             if (tool == MotionEvent.TOOL_TYPE_MOUSE) motionEventAdapter.hover = android.graphics.PointF(e.x, e.y)
             // AndroidComposeView: Android sends an exit right before a press too. It waits, and a press that follows drops it.
+            val id = motionEventAdapter.hoverId(e) + 1f
             if (exit && e.x >= 0 && e.x <= width && e.y >= 0 && e.y <= height) {
-                if (e.buttonState == 0) { hoverExit?.let(::removeCallbacks); hoverExit = hoverGone(e.x, e.y, tool).also { postDelayed(it, 8) } }
-            } else { sendHoverExit(); Bridge.mouse(if (exit) 2 else 1, e.x, e.y, tool.toFloat(), 0f, 0f, 0f) }
+                if (e.buttonState == 0) { hoverExit?.let(::removeCallbacks); hoverExit = hoverGone(e.x, e.y, tool, id).also { postDelayed(it, 8) } }
+            } else { sendHoverExit(); Bridge.mouse(if (exit) 2 else 1, e.x, e.y, tool.toFloat(), id, 0f, 0f) }
         }
         return false
     }
     private var hoverExit: Runnable? = null
-    private fun hoverGone(x: Float, y: Float, tool: Int) = Runnable { hoverExit = null; if (started) mine { Bridge.mouse(2, x, y, tool.toFloat(), 0f, 0f, 0f) } }
+    private fun hoverGone(x: Float, y: Float, tool: Int, id: Float) = Runnable { hoverExit = null; if (started) mine { Bridge.mouse(2, x, y, tool.toFloat(), id, 0f, 0f) } }
     /** Sends an exit that still waits, at once. */
     private fun sendHoverExit() { hoverExit?.let { removeCallbacks(it); it.run() } }
     override fun onGenericMotionEvent(e: MotionEvent): Boolean = mine {
@@ -1140,11 +1141,13 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
         extractedTextMonitor = null; cursorAnchor.stop()
         StatelessInputConnection(this)
     }
+    /** TextInputServiceAndroid: while another editor of the window has the focus, the keyboard is its. */
+    private fun otherEditorFocused() = !inputView.isFocused && inputView.rootView.findFocus()?.onCheckIsTextEditor() == true
     /** The numbers are Swift's ImeCall. */
     fun ime(what: Int, a: Int, b: Int, c: Int, d: Int): Unit = mine {
         when (what) {
             0 -> { val v = inputView; if (!v.isFocused) v.requestFocus(); imm.restartInput(v) }
-            1 -> { wantsKeyboard = false; imm.hideSoftInputFromWindow(inputView.windowToken, 0); if (!Bridge.hasInput()) imm.restartInput(inputView) }
+            1 -> { wantsKeyboard = false; if (!otherEditorFocused()) { imm.hideSoftInputFromWindow(inputView.windowToken, 0); if (!Bridge.hasInput()) imm.restartInput(inputView) } }
             2 -> { imm.updateSelection(inputView, a, b, c, d); updateExtractedText() }
             26 -> updateExtractedText()
             27 -> if (Build.VERSION.SDK_INT >= 34) imm.prepareStylusHandwritingDelegation(inputView)
@@ -1155,7 +1158,7 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
             5 -> performHapticFeedback(android.view.HapticFeedbackConstants.TEXT_HANDLE_MOVE)
             6 -> performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
             7 -> performHapticFeedback(feedbackConstantOrFallback(a))
-            8 -> { wantsKeyboard = false; imm.hideSoftInputFromWindow(inputView.windowToken, 0) }
+            8 -> { wantsKeyboard = false; if (!otherEditorFocused()) imm.hideSoftInputFromWindow(inputView.windowToken, 0) }
             in 10..16, 61 -> autofillManager.call(what, a, b, c, d)
             // Sent after a frame, when the field's input connection is there.
             17 -> if (Build.VERSION.SDK_INT >= 34) postOnAnimation { imm.startStylusHandwriting(inputView) }
