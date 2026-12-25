@@ -730,6 +730,7 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
             29 -> i += 2 + c[i + 1]
             30 -> i += 3
             40 -> i += 7
+            41 -> i += 5
             else -> error("command ${c[i]}")
         }
         before?.let { drop(l, it) }
@@ -873,6 +874,11 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
 
     private fun gradient(i: Int): Shader = Haze.gradient(c, i)
     private var shaderMatrix: Matrix? = null
+    /** The colour of the next shape where sRGB doesn't hold it (command 41): an extended sRGB long; 0 for none. */
+    private var wideColor = 0L
+    private fun useWideColor() {
+        if (wideColor != 0L) { if (Build.VERSION.SDK_INT >= 29) paint.setColor(wideColor); wideColor = 0L }
+    }
     private fun imageShader(l: Layer, i: Int): Shader {
         fun tile(t: Int) = when (t) { 1 -> Shader.TileMode.REPEAT; 2 -> Shader.TileMode.MIRROR; 3 -> if (Build.VERSION.SDK_INT >= 31) Shader.TileMode.DECAL else Shader.TileMode.CLAMP; else -> Shader.TileMode.CLAMP }
         val s = android.graphics.BitmapShader(l.images[c[i + 4]]!!, tile(c[i + 2] and 255), tile(c[i + 2] shr 8))
@@ -956,7 +962,7 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
         while (i < c.size) when (val op = c[i]) {
             10 -> {
                 val r = g(i + 5); val stroke = g(i + 6)
-                paint.color = c[i + 8]
+                paint.color = c[i + 8]; useWideColor()
                 var l = g(i + 1); var t = g(i + 2); var rr = g(i + 3); var b = g(i + 4)
                 if (stroke > 0) { paint.style = Paint.Style.STROKE; paint.strokeWidth = stroke; l += stroke / 2; t += stroke / 2; rr -= stroke / 2; b -= stroke / 2 } else paint.style = Paint.Style.FILL
                 val rad = if (stroke > 0) maxOf(r - stroke / 2, 0f) else r
@@ -1006,7 +1012,7 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
             }
             15 -> { cv.restore(); i += 1 }
             17 -> {
-                paint.color = c[i + 1]; val s = g(i + 2)
+                paint.color = c[i + 1]; useWideColor(); val s = g(i + 2)
                 paint.style = if (s >= 0) Paint.Style.STROKE else Paint.Style.FILL; if (s >= 0) paint.strokeWidth = s
                 paint.strokeCap = when (c[i + 4]) { 1 -> Paint.Cap.ROUND; 2 -> Paint.Cap.SQUARE; else -> Paint.Cap.BUTT }
                 val even = c[i + 3] != 0; val x = g(i + 5); val y = g(i + 6); i = readPath(i + 7)
@@ -1024,11 +1030,15 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
                 shaderMatrix?.let { m -> val own = Matrix(); shader.getLocalMatrix(own); own.postConcat(m); shader.setLocalMatrix(own); shaderMatrix = null }
                 paint.shader = shader; i += 8 + 2 * c[i + 3]
             }
+            41 -> {
+                if (Build.VERSION.SDK_INT >= 26) wideColor = android.graphics.Color.pack(g(i + 1), g(i + 2), g(i + 3), g(i + 4).coerceIn(0f, 1f), android.graphics.ColorSpace.get(android.graphics.ColorSpace.Named.EXTENDED_SRGB))
+                i += 5
+            }
             // The next gradient's local matrix (ShaderBrush.transform): a b c d tx ty.
             40 -> { shaderMatrix = Matrix().apply { setValues(floatArrayOf(g(i + 1), g(i + 3), g(i + 5), g(i + 2), g(i + 4), g(i + 6), 0f, 0f, 1f)) }; i += 7 }
             21 -> { cv.save(); cv.translate(g(i + 6), g(i + 7)); ripples.draw(cv, c[i + 1], c[i + 2], c[i + 3], c[i + 4], c[i + 5]); cv.restore(); i += 8 }
             22 -> {
-                paint.color = c[i + 1]; val s = g(i + 2)
+                paint.color = c[i + 1]; useWideColor(); val s = g(i + 2)
                 paint.style = if (s >= 0) Paint.Style.STROKE else Paint.Style.FILL; if (s >= 0) paint.strokeWidth = s
                 paint.strokeCap = when (c[i + 3]) { 1 -> Paint.Cap.ROUND; 2 -> Paint.Cap.SQUARE; else -> Paint.Cap.BUTT }
                 cv.drawArc(g(i + 5), g(i + 6), g(i + 7), g(i + 8), g(i + 9), g(i + 10), c[i + 4] != 0, paint)

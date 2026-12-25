@@ -43,6 +43,12 @@ internal object AndroidImageBitmaps {
 
     operator fun get(id: Int): Bitmap? = all[id]
     fun keep(b: Bitmap): Int { val id = next.getAndIncrement(); all[id] = b; return id }
+    /** A bitmap the app made: kept as it is, not copied, and never recycled here. */
+    fun keepForeign(bitmap: Any?): String {
+        val b = bitmap as? Bitmap ?: return ""
+        if (b.isRecycled) return ""
+        return "${keep(b)}\t${b.width}\t${b.height}\t${look(b)}"
+    }
     /** The bitmap goes once no drawing uses it either. */
     fun free(id: Int) { all.remove(id) }
 
