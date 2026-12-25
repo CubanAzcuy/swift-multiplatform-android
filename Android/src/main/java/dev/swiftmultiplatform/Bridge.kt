@@ -321,6 +321,7 @@ object Bridge {
             6 -> if (l.isRtlCharAt(a)) 1f else 0f
             7 -> boxSide(l, a, true)
             8 -> boxSide(l, a, false)
+            9 -> longestWord(l)
             else -> {
                 val i = wordsOf?.takeIf { it.first == id } ?: (id to WordIterator(l.text, 0, l.text.length, java.util.Locale.getDefault())).also { wordsOf = it }
                 (if (what == 2) i.second.getWordStart(a) else i.second.getWordEnd(a)).toFloat()
@@ -328,6 +329,19 @@ object Bridge {
         }
     }
 
+    /** LayoutIntrinsics.computeMinIntrinsicWidth: the ten longest pieces between line break opportunities, measured with their spans. */
+    private fun longestWord(l: android.text.Layout): Float {
+        val breaks = java.text.BreakIterator.getLineInstance(l.paint.textLocale)
+        breaks.setText(l.text.toString())
+        val longest = java.util.PriorityQueue<IntRange>(10, compareBy { it.last - it.first })
+        var start = 0; var end = breaks.next()
+        while (end != java.text.BreakIterator.DONE) {
+            if (longest.size < 10) longest.add(start..end)
+            else if (longest.peek()!!.let { it.last - it.first } < end - start) { longest.poll(); longest.add(start..end) }
+            start = end; end = breaks.next()
+        }
+        return longest.maxOfOrNull { android.text.Layout.getDesiredWidth(l.text, it.first, it.last, l.paint) } ?: 0f
+    }
     /** TextLayout.getBoundingBox's left or right side of the character at [offset]. */
     private fun boxSide(l: android.text.Layout, offset: Int, left: Boolean): Float {
         val o = minOf(offset, maxOf(l.text.length - 1, 0))
