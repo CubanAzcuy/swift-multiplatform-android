@@ -32,19 +32,19 @@ internal fun CursorAnchorInfo.Builder.build(
     reset()
     setMatrix(matrix)
     setSelectionRange(w[0], w[1])
-    val inner = rect(8)
-    val decoration = rect(12)
+    val inner = rect(4)
+    val decoration = rect(8)
     if (includeInsertionMarker && w[0] >= 0) {
-        val x = f(16); val top = f(17); val bottom = f(18)
+        val x = f(12); val top = f(13); val bottom = f(14)
         val topVisible = inner.containsInclusive(x, top); val bottomVisible = inner.containsInclusive(x, bottom)
         var flags = 0
         if (topVisible || bottomVisible) flags = flags or CursorAnchorInfo.FLAG_HAS_VISIBLE_REGION
         if (!topVisible || !bottomVisible) flags = flags or CursorAnchorInfo.FLAG_HAS_INVISIBLE_REGION
-        if (w[19] != 0) flags = flags or CursorAnchorInfo.FLAG_IS_RTL
+        if (w[15] != 0) flags = flags or CursorAnchorInfo.FLAG_IS_RTL
         setInsertionMarkerLocation(x, top, bottom, bottom, flags)
     }
-    val characters = w[20]
-    var at = 21
+    val characters = w[16]
+    var at = 17
     val start = w[2]; val end = w[3]
     if (includeCharacterBounds && start >= 0 && start < end && end <= text.length) {
         setComposingText(start, text.subSequence(start, end))

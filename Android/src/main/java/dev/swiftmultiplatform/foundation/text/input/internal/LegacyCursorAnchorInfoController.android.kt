@@ -69,8 +69,11 @@ internal class LegacyCursorAnchorInfoController(private val view: ComposeView) {
         fun f(i: Int) = Float.fromBits(words[i])
         val at = IntArray(2); view.getLocationOnScreen(at)
         val matrix = Matrix()
-        matrix.setScale(f(4), f(5))
-        matrix.postTranslate(f(6) + at[0], f(7) + at[1])
+        // The last nine words: a square at the text's origin and where its corners show, so that turned and slanted layers are in the matrix.
+        val first = words.size - 9
+        val side = f(first)
+        matrix.setPolyToPoly(floatArrayOf(0f, 0f, side, 0f, 0f, side, side, side), 0, FloatArray(8) { f(first + 1 + it) }, 0, 4)
+        matrix.postTranslate(at[0].toFloat(), at[1].toFloat())
         val info = builder.build(words, text, matrix, includeInsertionMarker, includeCharacterBounds, includeEditorBounds, includeLineBounds)
         if (!hasPendingImmediateRequest && info == sent) return
         sent = info
