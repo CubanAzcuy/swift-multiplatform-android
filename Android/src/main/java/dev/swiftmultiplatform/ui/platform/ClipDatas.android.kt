@@ -21,17 +21,35 @@ import android.content.ClipDescription
 import android.content.ClipboardManager
 import android.net.Uri
 import android.os.Build
+import android.text.Annotation
+import android.text.SpannableString
+import android.text.Spanned
 
 /** Label, kinds and items are apart by 1D, their parts by 1F, the items by 1E. Each part of an item begins with what it is. */
 internal object ClipDatas {
     private fun plain(s: CharSequence?) = s?.toString()?.filterNot { it in '\u001D'..'\u001F' }
+
+    private const val SPAN_STYLE = "androidx.compose.text.SpanStyle"
+    /** The SpanStyles that Compose keeps in a copied text (ClipboardUtils.convertToCharSequence): "S", start, end and Compose's own words. */
+    private fun styles(s: CharSequence?): List<String> = if (s !is Spanned) emptyList() else
+        s.getSpans(0, s.length, Annotation::class.java).filter { it.key == SPAN_STYLE }
+            .map { "S${s.getSpanStart(it)},${s.getSpanEnd(it)},${it.value.filterNot(Char::isWhitespace)}" }
+    private fun styled(text: String, parts: List<String>): CharSequence {
+        val spans = parts.filter { it[0] == 'S' }.ifEmpty { return text }
+        return SpannableString(text).apply {
+            for (p in spans) {
+                val (start, end, style) = p.substring(1).split(',', limit = 3)
+                setSpan(Annotation(SPAN_STYLE, style), start.toInt(), end.toInt(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            }
+        }
+    }
 
     /** [clip] is null for a drag that hasn't been dropped: Android tells only the kinds until then. */
     fun encode(d: ClipDescription?, clip: ClipData?): String {
         val kinds = if (d == null) emptyList() else (0 until d.mimeTypeCount).map { d.getMimeType(it) }
         val items = if (clip == null) emptyList() else (0 until clip.itemCount).map { i ->
             val item = clip.getItemAt(i)
-            listOfNotNull(plain(item.text)?.let { "T$it" }, plain(item.htmlText)?.let { "H$it" }, item.uri?.let { "U$it" }).joinToString("\u001F")
+            listOfNotNull(plain(item.text)?.let { "T$it" }, plain(item.htmlText)?.let { "H$it" }, item.uri?.let { "U$it" }).plus(styles(item.text)).joinToString("\u001F")
         }
         return listOf(plain(d?.label) ?: "", kinds.joinToString("\u001F"), items.joinToString("\u001E")).joinToString("\u001D")
     }
@@ -39,8 +57,9 @@ internal object ClipDatas {
     fun decode(s: String): ClipData? {
         val (label, kinds, items) = s.split('\u001D', limit = 3).takeIf { it.size == 3 } ?: return null
         val all = items.split('\u001E').map { item ->
-            val parts = item.split('\u001F').filter { it.isNotEmpty() }.associate { it[0] to it.substring(1) }
-            ClipData.Item(parts['T'], parts['H'], null, parts['U']?.let(Uri::parse))
+            val all = item.split('\u001F').filter { it.isNotEmpty() }
+            val parts = all.associate { it[0] to it.substring(1) }
+            ClipData.Item(parts['T']?.let { styled(it, all) }, parts['H'], null, parts['U']?.let(Uri::parse))
         }
         return ClipData(ClipDescription(label, kinds.split('\u001F').toTypedArray()), all[0]).apply { all.drop(1).forEach(::addItem) }
     }
