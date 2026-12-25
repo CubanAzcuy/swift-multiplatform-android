@@ -60,11 +60,16 @@ internal class DialogLayout(host: ComposeView, entry: WindowEntry) : PopupLayout
         p.windowAnimations = 0
         // DialogProperties.windowType; a window that is up keeps the one it has.
         if (!made) p.type = entry.type
-        p.softInputMode = WindowParams.SOFT_INPUT_ADJUST_RESIZE
+        // The window covers the screen, under the system bars and the keyboard: the dim darkens all of it, and Swift places the
+        // content between the bars itself. As DialogWrapper's window without decorFitsSystemWindows.
+        p.softInputMode = if (Build.VERSION.SDK_INT >= 31) WindowParams.SOFT_INPUT_ADJUST_NOTHING else @Suppress("DEPRECATION") WindowParams.SOFT_INPUT_ADJUST_RESIZE
+        if (Build.VERSION.SDK_INT >= 30) { p.fitInsetsSides = 0; p.fitInsetsTypes = 0 }
         if (Build.VERSION.SDK_INT >= 28) p.layoutInDisplayCutoutMode = if (Build.VERSION.SDK_INT >= 30) WindowParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
             else WindowParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
         var flags = p.flags and (WindowParams.FLAG_SECURE or WindowParams.FLAG_NOT_TOUCHABLE or WindowParams.FLAG_NOT_FOCUSABLE or WindowParams.FLAG_DIM_BEHIND).inv()
         flags = flags or secureFlag()
+        // Without the last one a window over the system bars has them black behind it.
+        flags = flags or WindowParams.FLAG_LAYOUT_IN_SCREEN or WindowParams.FLAG_LAYOUT_INSET_DECOR or WindowParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS
         // On the way out it only shows: the page under it has the touches and the keys again.
         if (entry.leaving) flags = flags or WindowParams.FLAG_NOT_TOUCHABLE or WindowParams.FLAG_NOT_FOCUSABLE
         p.flags = flags
