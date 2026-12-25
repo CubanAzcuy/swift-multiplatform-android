@@ -641,6 +641,7 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
             28 -> i += 2
             29 -> i += 2 + c[i + 1]
             30 -> i += 3
+            40 -> i += 7
             else -> error("command ${c[i]}")
         }
         before?.let { drop(l, it) }
@@ -782,6 +783,7 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
     }
 
     private fun gradient(i: Int): Shader = Haze.gradient(c, i)
+    private var shaderMatrix: Matrix? = null
     private fun imageShader(l: Layer, i: Int): Shader {
         fun tile(t: Int) = when (t) { 1 -> Shader.TileMode.REPEAT; 2 -> Shader.TileMode.MIRROR; 3 -> if (Build.VERSION.SDK_INT >= 31) Shader.TileMode.DECAL else Shader.TileMode.CLAMP; else -> Shader.TileMode.CLAMP }
         val s = android.graphics.BitmapShader(l.images[c[i + 4]]!!, tile(c[i + 2] and 255), tile(c[i + 2] shr 8))
@@ -928,7 +930,13 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
                 cv.translate(x, y); cv.drawPath(path, paint); cv.translate(-x, -y); paint.shader = null
             }
             18 -> { val diff = c[i + 1] != 0; i = readPath(i + 2); cv.save(); if (diff) cv.clipOutPath(path) else cv.clipPath(path) }
-            20 -> { paint.shader = if (c[i + 1] == 3) imageShader(l0, i) else gradient(i); i += 8 + 2 * c[i + 3] }
+            20 -> {
+                val shader = if (c[i + 1] == 3) imageShader(l0, i) else gradient(i)
+                shaderMatrix?.let { m -> val own = Matrix(); shader.getLocalMatrix(own); own.postConcat(m); shader.setLocalMatrix(own); shaderMatrix = null }
+                paint.shader = shader; i += 8 + 2 * c[i + 3]
+            }
+            // The next gradient's local matrix (ShaderBrush.transform): a b c d tx ty.
+            40 -> { shaderMatrix = Matrix().apply { setValues(floatArrayOf(g(i + 1), g(i + 3), g(i + 5), g(i + 2), g(i + 4), g(i + 6), 0f, 0f, 1f)) }; i += 7 }
             21 -> { cv.save(); cv.translate(g(i + 6), g(i + 7)); ripples.draw(cv, c[i + 1], c[i + 2], c[i + 3], c[i + 4], c[i + 5]); cv.restore(); i += 8 }
             22 -> {
                 paint.color = c[i + 1]; val s = g(i + 2)

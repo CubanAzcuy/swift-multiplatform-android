@@ -339,6 +339,7 @@ object Bridge {
     @JvmStatic fun drawImage(id: Int, commands: IntArray) { host?.drawInto(AndroidImageBitmaps[id] ?: return, commands) }
     @JvmStatic fun decodeImage(request: Int, bytes: ByteArray?, uri: String?, width: Int, height: Int, fit: Int) = AndroidImageBitmaps.decode(context(), request, bytes, uri, width, height, fit)
     @JvmStatic fun resource(name: String) = AndroidImageBitmaps.resource(context(), name)
+    @JvmStatic fun decodeImageNow(bytes: ByteArray) = AndroidImageBitmaps.decodeNow(bytes)
     @JvmStatic external fun imageDecoded(request: Int, id: Int, w: Int, h: Int, look: Int)
 
     // Embedded views. Swift measures and places them, and hands touches on; see AndroidView.android.swift.
