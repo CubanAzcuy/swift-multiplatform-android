@@ -93,6 +93,8 @@ object Bridge {
     @JvmStatic external fun insets()
     fun writeWords(v: IntArray) { for (i in v.indices) words.put(i, v[i]) }
     @JvmStatic external fun lifecycle(to: Int)
+    /** onTrimMemory: Swift drops what it can read again. */
+    @JvmStatic external fun trimMemory()
     @JvmStatic fun recommendedTimeout(ms: Int, flags: Int) = host?.accessibility?.manager?.getRecommendedTimeoutMillis(ms, flags) ?: ms
     @JvmStatic external fun canGoBack(): Boolean
     @JvmStatic external fun goBack(): Boolean

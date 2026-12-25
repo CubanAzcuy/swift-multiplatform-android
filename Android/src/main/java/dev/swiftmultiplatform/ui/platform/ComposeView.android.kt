@@ -182,7 +182,9 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
         if (!started) {
             started = true; Bridge.started(this)
             mine {
-                writeWindow(r - l, b - t); Bridge.start(number, screen, activity?.let { ActivityStores.of(it) } ?: 0, Bridge.text, savedState); savedState = null
+                writeWindow(r - l, b - t); val tree = treeState.restore()
+                val models = ViewModelNumber.of(this@ComposeView) ?: activity?.let { ActivityStores.of(it) } ?: 0
+                Bridge.start(number, screen, models, Bridge.text, savedState ?: tree); savedState = null
                 Bridge.lifecycle(lifecycle); insetsListener.send()
             }
             wanted = true; holdUntilCommitted(); invalidate()
@@ -213,7 +215,7 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
         val v = android.view.ViewConfiguration.get(context); val pen = Build.VERSION.SDK_INT >= 34
         return intArrayOf(android.view.ViewConfiguration.getLongPressTimeout(), android.view.ViewConfiguration.getDoubleTapTimeout(), v.scaledTouchSlop,
             v.scaledMaximumFlingVelocity, v.scaledMinimumFlingVelocity, if (pen) v.scaledHandwritingSlop else -1, if (pen) v.scaledHandwritingGestureLineMargin else -1,
-            fontWeightAdjustment())
+            fontWeightAdjustment(), context.readAnimationScale().toRawBits(), *configurationWords(resources.configuration))
     }
     /** AndroidFontResolveInterceptor's getFontWeightAdjustment: 0 before Android 12 or when not set. */
     private fun fontWeightAdjustment(): Int {
@@ -229,7 +231,7 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
         override fun onInputDeviceRemoved(id: Int) = sendWindow()
         override fun onInputDeviceChanged(id: Int) = sendWindow()
     }
-    /** BasicSecureTextField's observer: the "Show passwords" setting reaches Swift with the window. */
+    /** BasicSecureTextField's and WindowRecomposer's observer: "Show passwords" and the animator duration scale reach Swift with the window. */
     private val showPassword = object : android.database.ContentObserver(android.os.Handler(android.os.Looper.getMainLooper())) {
         override fun onChange(selfChange: Boolean) = sendWindow()
     }
@@ -262,7 +264,7 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
     }
     override fun onWindowFocusChanged(has: Boolean) {
         super.onWindowFocusChanged(has)
-        if (has && lifecycle < 3) lifecycle = 3        // a view added to a running activity has seen none of its calls
+        if (has && lifecycle < 3 && !treeLifecycle.isOwn) lifecycle = 3        // a view added to a running activity has seen none of its calls
         sendWindow()
     }
 
@@ -314,12 +316,15 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
     /** 1 made, 2 started, 3 resumed. Outside an activity the content is always resumed. */
     private var lifecycle = if (activity == null) 3 else 1
         set(v) { field = v; if (started) mine { Bridge.lifecycle(v) } }
+    private val treeLifecycle = ViewTreeLifecycle(this) { lifecycle = it }
+    private val treeState = ViewTreeSavedState(this) { if (started) mine { Bridge.save() } else savedState }
+    private val trimmed = ComposeViewContextCallback { if (started) mine { Bridge.trimMemory() } }
     private val watch = object : android.app.Application.ActivityLifecycleCallbacks {
         override fun onActivityCreated(a: android.app.Activity, b: android.os.Bundle?) {}
-        override fun onActivityStarted(a: android.app.Activity) { if (a === activity) lifecycle = 2 }
-        override fun onActivityResumed(a: android.app.Activity) { if (a === activity) lifecycle = 3 }
-        override fun onActivityPaused(a: android.app.Activity) { if (a === activity) lifecycle = 2 }
-        override fun onActivityStopped(a: android.app.Activity) { if (a === activity) lifecycle = 1 }
+        override fun onActivityStarted(a: android.app.Activity) { if (a === activity && !treeLifecycle.isOwn) lifecycle = 2 }
+        override fun onActivityResumed(a: android.app.Activity) { if (a === activity && !treeLifecycle.isOwn) lifecycle = 3 }
+        override fun onActivityPaused(a: android.app.Activity) { if (a === activity && !treeLifecycle.isOwn) lifecycle = 2 }
+        override fun onActivityStopped(a: android.app.Activity) { if (a === activity && !treeLifecycle.isOwn) lifecycle = 1 }
         override fun onActivitySaveInstanceState(a: android.app.Activity, b: android.os.Bundle) {}
         override fun onActivityDestroyed(a: android.app.Activity) { if (a === activity) a.application.unregisterActivityLifecycleCallbacks(this) }
     }
@@ -396,6 +401,8 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
         docked = dev.swiftmultiplatform.ui.adaptive.isDocked(context)
         super.onAttachedToWindow(); returned = true; inputManager.registerInputDeviceListener(inputDevices, null); viewTreeObserver.addOnTouchModeChangeListener(touchMode)
         context.contentResolver.registerContentObserver(android.provider.Settings.System.getUriFor(android.provider.Settings.System.TEXT_SHOW_PASSWORD), false, showPassword)
+        context.contentResolver.registerContentObserver(android.provider.Settings.Global.getUriFor(android.provider.Settings.Global.ANIMATOR_DURATION_SCALE), false, showPassword)
+        treeLifecycle.attach(activity); context.registerComponentCallbacks(trimmed)
         activity?.let { folds.start(it) }
         if (rootView.findFocus() == null) requestFocus()       // the first view in the window; a second one doesn't take it away
         if (hasWindowFocus() && lifecycle < 3) lifecycle = 3
@@ -774,11 +781,13 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
     override fun onDetachedFromWindow() {
         super.onDetachedFromWindow(); folds.stop(); textOverlays.hide(); magnifiers.hide(); if (started) mine { Bridge.backCancelled() }; updateBack(false); inputManager.unregisterInputDeviceListener(inputDevices); viewTreeObserver.removeOnTouchModeChangeListener(touchMode)
         context.contentResolver.unregisterContentObserver(showPassword)
+        treeLifecycle.detach(); context.unregisterComponentCallbacks(trimmed)
         if (!isWithinPoolingContainer) end()
     }
     private fun end() {
         if (!started) return
         mine { savedState = Bridge.save(); started = false; Bridge.stop() }
+        treeState.dispose()
         Bridge.stopped(this)
         for (k in layers.size() - 1 downTo 0) if (layers.valueAt(k).owner === this) { layers.valueAt(k).node.discardDisplayList(); layers.removeAt(k) }
         roots = IntArray(0); holders.clear(); natives.removeAllViews(); requestLayout()     // text layouts stay: Swift keeps its texts and says when one is free
