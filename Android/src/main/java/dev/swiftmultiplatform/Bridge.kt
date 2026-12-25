@@ -324,6 +324,7 @@ object Bridge {
         // "android:copy" is one of the system's own.
         val system = name.startsWith("android:")
         if (name == "locales:") return android.os.LocaleList.getDefault().toLanguageTags()
+        if (name.startsWith("menu:")) return host?.textOverlays?.toolbar?.command(name.substring(5))
         if (name.startsWith("font:")) return dev.swiftmultiplatform.ui.text.font.AndroidFontLoader.command(context(), name.substring(5), ::face)
         if (name.startsWith("res:")) return dev.swiftmultiplatform.ui.res.answerResource(context(), name.substring(4))
         if (name.startsWith("calendar:")) return dev.swiftmultiplatform.material3.internal.CalendarModelImpl.answer(context(), name.substring(9))
