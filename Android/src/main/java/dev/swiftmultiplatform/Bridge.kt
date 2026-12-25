@@ -283,6 +283,8 @@ object Bridge {
     @JvmStatic fun removeView(id: Int) { host?.unhost(id) }
     @JvmStatic fun measureView(id: Int, minW: Int, maxW: Int, minH: Int, maxH: Int): Long = host?.holders?.get(id)?.measureFor(minW, maxW, minH, maxH) ?: 0
     @JvmStatic fun touchView(id: Int, cancel: Boolean): Boolean = host?.touchView(id, cancel) ?: false
+    /** isComposeRootInScrollableContainer: a press waits before it shows. */
+    @JvmStatic fun delaysPressedState(): Boolean = generateSequence(host?.parent) { it.parent }.any { (it as? android.view.ViewGroup)?.shouldDelayChildPressedState() == true }
     /** The touch Swift is being told about, moved by [dx], [dy] (PointerInteropUtils); null once it is over. */
     @JvmStatic fun motionEvent(time: Long, dx: Float, dy: Float, cancel: Boolean): MotionEvent? = host?.motionEvent(time, dx, dy, cancel)
     @JvmStatic fun saveView(id: Int): ByteArray? {
