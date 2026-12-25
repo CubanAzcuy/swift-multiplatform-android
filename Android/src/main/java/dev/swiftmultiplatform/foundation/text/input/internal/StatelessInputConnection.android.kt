@@ -17,6 +17,7 @@
 // text yet.
 package dev.swiftmultiplatform.foundation.text.input.internal
 
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.text.TextUtils
@@ -95,6 +96,18 @@ class StatelessInputConnection(private val view: ComposeView) : InputConnection 
     override fun clearMetaKeyStates(states: Int) = false
     override fun reportFullscreenMode(enabled: Boolean) = false
     override fun performPrivateCommand(action: String?, data: Bundle?) = true
+    override fun performHandwritingGesture(gesture: android.view.inputmethod.HandwritingGesture, executor: java.util.concurrent.Executor?, consumer: java.util.function.IntConsumer?) {
+        if (Build.VERSION.SDK_INT < 34) return
+        val result = if (!open) InputConnection.HANDWRITING_GESTURE_RESULT_FAILED else HandwritingGestures.perform(view, gesture, false)
+        if (consumer == null) return
+        if (executor != null) executor.execute { consumer.accept(result) } else consumer.accept(result)
+    }
+    override fun previewHandwritingGesture(gesture: android.view.inputmethod.PreviewableHandwritingGesture, cancellationSignal: android.os.CancellationSignal?): Boolean {
+        if (Build.VERSION.SDK_INT < 34 || !open) return false
+        if (HandwritingGestures.perform(view, gesture as android.view.inputmethod.HandwritingGesture, true) != 1) return false
+        cancellationSignal?.setOnCancelListener { Bridge.on(view) { Bridge.handwritingGesture(-1, 1, FloatArray(0), true) } }
+        return true
+    }
     override fun commitContent(inputContentInfo: InputContentInfo, flags: Int, opts: Bundle?): Boolean {
         if (!open) return false
         if (flags and InputConnection.INPUT_CONTENT_GRANT_READ_URI_PERMISSION != 0) {
@@ -106,5 +119,35 @@ class StatelessInputConnection(private val view: ComposeView) : InputConnection 
         val description = inputContentInfo.description
         val clip = android.content.ClipData(description, android.content.ClipData.Item(inputContentInfo.contentUri))
         return Bridge.on(view) { Bridge.commitContent(dev.swiftmultiplatform.ui.platform.ClipDatas.encode(description, clip)) }
+    }
+}
+
+/** HandwritingGestureApi34: the gesture's kind and areas (in the view's pixels) for Swift, which carries it out. */
+@androidx.annotation.RequiresApi(34)
+private object HandwritingGestures {
+    fun perform(view: ComposeView, gesture: android.view.inputmethod.HandwritingGesture, preview: Boolean): Int {
+        val origin = IntArray(2).also { view.getLocationOnScreen(it) }
+        fun rect(r: android.graphics.RectF) = floatArrayOf(r.left - origin[0], r.top - origin[1], r.right - origin[0], r.bottom - origin[1])
+        fun point(p: android.graphics.PointF) = floatArrayOf(p.x - origin[0], p.y - origin[1])
+        fun send(kind: Int, areas: FloatArray, granularity: Int = android.view.inputmethod.HandwritingGesture.GRANULARITY_CHARACTER, text: String = ""): Int {
+            val word = if (granularity == android.view.inputmethod.HandwritingGesture.GRANULARITY_WORD) 2 else 1
+            val r = Bridge.on(view) { Bridge.handwritingGesture(kind, word, areas, preview, text, gesture.fallbackText) }
+            if (preview) return r
+            return when (r) {
+                1 -> InputConnection.HANDWRITING_GESTURE_RESULT_SUCCESS
+                2 -> InputConnection.HANDWRITING_GESTURE_RESULT_FALLBACK
+                else -> InputConnection.HANDWRITING_GESTURE_RESULT_FAILED
+            }
+        }
+        return when (gesture) {
+            is android.view.inputmethod.SelectGesture -> send(0, rect(gesture.selectionArea), gesture.granularity)
+            is android.view.inputmethod.DeleteGesture -> send(1, rect(gesture.deletionArea), gesture.granularity)
+            is android.view.inputmethod.SelectRangeGesture -> send(2, rect(gesture.selectionStartArea) + rect(gesture.selectionEndArea), gesture.granularity)
+            is android.view.inputmethod.DeleteRangeGesture -> send(3, rect(gesture.deletionStartArea) + rect(gesture.deletionEndArea), gesture.granularity)
+            is android.view.inputmethod.JoinOrSplitGesture -> send(4, point(gesture.joinOrSplitPoint))
+            is android.view.inputmethod.InsertGesture -> send(5, point(gesture.insertionPoint), text = gesture.textToInsert)
+            is android.view.inputmethod.RemoveSpaceGesture -> send(6, point(gesture.startPoint) + point(gesture.endPoint))
+            else -> if (preview) 0 else InputConnection.HANDWRITING_GESTURE_RESULT_UNSUPPORTED
+        }
     }
 }
