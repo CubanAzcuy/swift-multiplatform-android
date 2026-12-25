@@ -102,7 +102,8 @@ object Bridge {
     /** The view got the focus by a direction key: what was focused before is at [l], [t], [r], [b] of it, if [hasRect]. */
     @JvmStatic external fun enterFocus(direction: Int, hasRect: Boolean, l: Int, t: Int, r: Int, b: Int)
     /** Focus search from an embedded view; true if something in the content took the focus. */
-    @JvmStatic external fun moveFocusFromView(direction: Int): Boolean
+    @JvmStatic external fun moveFocusFromView(direction: Int, hasOther: Boolean, fl: Int, ft: Int, fr: Int, fb: Int,
+                                              ol: Int, ot: Int, or: Int, ob: Int): Boolean
     /** AndroidComposeView.onMeasure's constraints in pixels (-1: no bound); the root's size, width in the high half. */
     @JvmStatic external fun measure(minWidth: Int, maxWidth: Int, minHeight: Int, maxHeight: Int): Long
     /** Reads what [writeWords] left: InsetsListener's numbers. */

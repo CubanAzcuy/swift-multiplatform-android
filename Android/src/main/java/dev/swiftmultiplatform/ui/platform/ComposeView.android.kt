@@ -279,8 +279,17 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
             ?: return super.focusSearch(focused, direction)
         // Within the view first.
         android.view.FocusFinder.getInstance().findNextFocus(holder, focused, direction)?.takeIf { it !== focused }?.let { return it }
-        if (mine { Bridge.moveFocusFromView(direction) }) return findFocus() ?: this
-        return super.focusSearch(focused, direction)
+        // Another embedded view that way: the content's target takes the focus only if it is the better one.
+        val other = android.view.FocusFinder.getInstance().findNextFocus(this, focused, direction)?.takeIf { it !== this && it !== focused }
+        val from = Rect(); val to = Rect()
+        if (other != null) {
+            focused.getFocusedRect(from); offsetDescendantRectToMyCoords(focused, from)
+            other.getFocusedRect(to); offsetDescendantRectToMyCoords(other, to)
+        }
+        if (mine { Bridge.moveFocusFromView(direction, other != null, from.left, from.top, from.right, from.bottom, to.left, to.top, to.right, to.bottom) }) {
+            return findFocus() ?: this
+        }
+        return other ?: super.focusSearch(focused, direction)
     }
     fun swiftWantsFrame() { if (!wanted) { wanted = true; if (!holding) frames.schedule() } }
     private val frames = AndroidUiFrameClock(this, { !windows.isEmpty }) { if (started && lifecycle >= 2 && isAttachedToWindow && wanted && !holding) mine { runFrame() } }
@@ -1208,6 +1217,7 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
             18 -> keepScreenOn = a != 0
             20 -> try { playSoundEffect(android.view.SoundEffectConstants.CLICK) } catch (_: android.os.DeadObjectException) {}
             // TimePicker.android.kt's TimeInputErrorHandlerImpl.
+            64 -> try { playSoundEffect(android.view.SoundEffectConstants.getContantForFocusDirection(a)) } catch (_: android.os.DeadObjectException) {}
             31 -> context.getSystemService(android.media.AudioManager::class.java).playSoundEffect(android.media.AudioManager.FX_KEYPRESS_INVALID, 0.5f)
             // AndroidTextToolbar.android.swift: the place is in this view; a popup's window has its own coordinates.
             60 -> textToolbar.show(inputView, a, b - inputOrigin.first, c - inputOrigin.second, d)
