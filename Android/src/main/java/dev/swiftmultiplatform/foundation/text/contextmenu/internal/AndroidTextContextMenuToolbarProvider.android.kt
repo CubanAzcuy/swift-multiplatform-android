@@ -53,9 +53,18 @@ class AndroidTextContextMenuToolbarProvider(private val view: ComposeView) {
     fun show(at: RectF, which: Int) {
         val moved = at != rect
         rect = at; items = which; extra = view.mine { Bridge.textMenuItems() }
-        val s = view.mine { Bridge.imeText() }; val st = view.mine { Bridge.imeState() }
-        val changed = s != text || st.selMin != min || st.selMax != max
-        text = s; min = st.selMin; max = st.selMax
+        // A field tells what other apps may see; elsewhere it is what the keyboard reads.
+        val shown = view.mine { Bridge.menuText() }?.takeIf { '\t' in it }
+        val s: String; val from: Int; val to: Int
+        if (shown != null) {
+            val (a, b) = shown.substringBefore('\t').split(' ')
+            s = shown.substringAfter('\t'); from = a.toInt(); to = b.toInt()
+        } else {
+            val st = view.mine { Bridge.imeState() }
+            s = view.mine { Bridge.imeText() }; from = st.selMin; to = st.selMax
+        }
+        val changed = s != text || from != min || to != max
+        text = s; min = from; max = to
         if (!wanted) { wanted = true; // In the window that has the field, or it would be under a dialog. The rectangle is told in that window's view.
             origin = view.inputOrigin; mode = view.inputView.startActionMode(callback, ActionMode.TYPE_FLOATING); classify() }
         else mode?.let { if (changed) { classify(); it.invalidate() } else it.invalidate(); if (moved) it.invalidateContentRect() }

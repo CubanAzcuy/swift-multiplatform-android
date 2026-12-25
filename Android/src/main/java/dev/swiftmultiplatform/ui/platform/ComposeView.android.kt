@@ -891,7 +891,7 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
             19 -> i += 3
             32 -> i += 3
             31 -> i += 6 + 5 * c[i + 2] + c[i + 3]
-            20 -> { if (c[i + 1] == 3) l.images.put(c[i + 4], AndroidImageBitmaps[c[i + 4]] ?: error("no image ${c[i + 4]}")); i += 8 + 2 * c[i + 3] }
+            20 -> { if (c[i + 1] == 3) l.images.put(c[i + 4], AndroidImageBitmaps[c[i + 4]] ?: error("no image ${c[i + 4]}")); i += 8 + (if (c[i + 1] and 16 != 0) 6 else 2) * c[i + 3] }
             21 -> i += 8
             22 -> i += 11
             23 -> i += 11 + c[i + 10]
@@ -1226,7 +1226,7 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
             20 -> {
                 val shader = if (c[i + 1] == 3) imageShader(l0, i) else gradient(i)
                 shaderMatrix?.let { m -> val own = Matrix(); shader.getLocalMatrix(own); own.postConcat(m); shader.setLocalMatrix(own); shaderMatrix = null }
-                paint.shader = shader; i += 8 + 2 * c[i + 3]
+                paint.shader = shader; i += 8 + (if (c[i + 1] and 16 != 0) 6 else 2) * c[i + 3]
             }
             41 -> {
                 if (Build.VERSION.SDK_INT >= 26) wideColor = android.graphics.Color.pack(g(i + 1), g(i + 2), g(i + 3), g(i + 4).coerceIn(0f, 1f), android.graphics.ColorSpace.get(android.graphics.ColorSpace.Named.EXTENDED_SRGB))

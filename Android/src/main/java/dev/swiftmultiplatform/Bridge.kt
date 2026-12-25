@@ -214,6 +214,8 @@ object Bridge {
     fun imeText() = imeField(0) ?: ""
     /** The focused field's text itself, for autofill. */
     fun autofillText() = imeField(2)
+    /** "min max\ttext" for the floating toolbar: the text as shown, nothing of a password; null without a field. */
+    fun menuText() = imeField(6)
     fun imeState(): ImeState { imeField(1); return ImeState(words) }
     /** The app's own items for the menu over selected text. */
     fun textMenuItems(): List<String> = imeField(3)?.takeIf { it.isNotEmpty() }?.split('\n') ?: emptyList()
@@ -623,7 +625,9 @@ object Bridge {
                     val n = e[r + 11]
                     set(ShaderBrushSpan(e[r + 4], e[r + 5], e.float(r + 6), FloatArray(4) { e.float(r + 7 + it) },
                         IntArray(n) { e[r + 12 + it] }, FloatArray(n) { e.float(r + 12 + n + it) },
-                        if (e[r + 4] == 3) AndroidImageBitmaps[e[r + 12]] else null), a, b)
+                        if (e[r + 4] == 3) AndroidImageBitmaps[e[r + 12]] else null,
+                        // Colours that sRGB doesn't hold come as parts after the stops.
+                        if (e[r + 3] > 8 + 2 * n) dev.swiftmultiplatform.haze.wideColors(n) { e.float(r + 12 + 2 * n + it) } else null), a, b)
                 }
                 11 -> set(RuntimeShaderSpan(e[r + 4], e.float(r + 5)), a, b)
                 9 -> set(DrawStyleSpan(e.float(r + 4), e[r + 5], e[r + 6], e.float(r + 7), if (e[r + 3] > 4) spanEffect(e, intArrayOf(r + 8)) else null), a, b)

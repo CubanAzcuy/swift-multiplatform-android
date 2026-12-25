@@ -1,5 +1,8 @@
 # Swift Multiplatform Android
 
+[![License: Apache 2.0](https://img.shields.io/badge/license-Apache_2.0-blue)](LICENSE)
+![State: experimental](https://img.shields.io/badge/state-experimental-orange)
+
 The Kotlin that an Android app made with [Swift Multiplatform](https://github.com/CubanAzcuy/swift-multiplatform) needs: the activity, the view Swift draws in, and
 the calls to Android that have to come from Java.
 
@@ -20,4 +23,8 @@ Put a Gradle library in the folder `Android/` of a Swift package. An app that de
 
 ## License
 
+[Apache License 2.0](LICENSE).
+
 Large parts are the Android Open Source Project's, under the Apache License 2.0. [NOTICE](NOTICE) says what comes from where; the license texts are in [LICENSES](LICENSES).
+
+Want to help? See [Contributing](CONTRIBUTING.md).
