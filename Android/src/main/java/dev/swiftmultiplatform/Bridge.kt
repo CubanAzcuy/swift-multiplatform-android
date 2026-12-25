@@ -552,8 +552,26 @@ object Bridge {
         return when (e[i]) {
             1 -> { val n = e[i + 1]; at[0] = i + 3 + n; android.graphics.DashPathEffect(FloatArray(n) { e.float(i + 3 + it) }, e.float(i + 2)) }
             2 -> { at[0] = i + 2; android.graphics.CornerPathEffect(e.float(i + 1)) }
-            else -> { at[0] = i + 1; val outer = spanEffect(e, at); android.graphics.ComposePathEffect(outer, spanEffect(e, at)) }
+            3 -> { at[0] = i + 1; val outer = spanEffect(e, at); android.graphics.ComposePathEffect(outer, spanEffect(e, at)) }
+            else -> {
+                at[0] = i + 5 + e[i + 4]
+                android.graphics.PathDashPathEffect(spanPath(e, i + 5, at[0]), e.float(i + 1), e.float(i + 2), when (e[i + 3]) {
+                    0 -> android.graphics.PathDashPathEffect.Style.TRANSLATE; 1 -> android.graphics.PathDashPathEffect.Style.ROTATE; else -> android.graphics.PathDashPathEffect.Style.MORPH })
+            }
         }
+    }
+    /** A stamped effect's shape, from [from] to [end]. */
+    private fun spanPath(e: Extra, from: Int, end: Int): android.graphics.Path {
+        val path = android.graphics.Path(); var i = from
+        fun g(k: Int) = e.float(k)
+        while (i < end) when (e[i]) {
+            0 -> { path.moveTo(g(i + 1), g(i + 2)); i += 3 }
+            1 -> { path.lineTo(g(i + 1), g(i + 2)); i += 3 }
+            2 -> { path.quadTo(g(i + 1), g(i + 2), g(i + 3), g(i + 4)); i += 5 }
+            3 -> { path.cubicTo(g(i + 1), g(i + 2), g(i + 3), g(i + 4), g(i + 5), g(i + 6)); i += 7 }
+            else -> { path.close(); i += 1 }
+        }
+        return path
     }
     /** Same span classes as Compose: nine words for each span, and droidExtra's records. */
     private fun styled(plain: String, count: Int, e: Extra): SpannableString {
