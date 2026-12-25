@@ -395,6 +395,8 @@ object Bridge {
 
     @JvmStatic fun requestFrame(view: Int) { views[view]?.swiftWantsFrame() }
     @JvmStatic fun watchFrames(view: Int, on: Boolean) { views[view]?.watchFrames(on) }
+    /** `Modifier.preferredFrameRate`: a rate, a category (-3 normal, -4 high) or NaN for none. */
+    @JvmStatic fun preferFrameRate(view: Int, rate: Float) { views[view]?.preferFrameRate(rate) }
     /** Android's times for a frame it has shown, in nanoseconds. */
     @JvmStatic external fun frameShown(vsync: Long, total: Long, gpu: Long, deadline: Long, hz: Float)
     @JvmStatic external fun handleTouch(which: Int, action: Int, x: Float, y: Float, slop: Float)
@@ -411,7 +413,10 @@ object Bridge {
     private fun sp(px: Float): Float {
         var m = host?.resources?.displayMetrics ?: return px
         if (textFontScale > 0f) { scaledMetrics.setTo(m); scaledMetrics.scaledDensity = m.density * textFontScale; m = scaledMetrics }
-        @Suppress("DEPRECATION") return if (m.scaledDensity == m.density) px else android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_SP, px / m.density, m)
+        @Suppress("DEPRECATION") if (m.scaledDensity == m.density) return px
+        @Suppress("DEPRECATION") if (android.os.Build.VERSION.SDK_INT < 34)
+            return dev.swiftmultiplatform.ui.unit.FontScaling.spToDp(px / m.density, m.scaledDensity / m.density) * m.density
+        return android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_SP, px / m.density, m)
     }
     /** droidExtra's words, after the span words: the paragraph's header, then records. */
     private class Extra(private val at: Int, private val words: java.nio.IntBuffer) {

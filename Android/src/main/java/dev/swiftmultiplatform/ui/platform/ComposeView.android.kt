@@ -393,6 +393,8 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
     }
 
     private var frameWatch: android.view.Window.OnFrameMetricsAvailableListener? = null
+    /** The one vote a view casts (Compose's `View.requestedFrameRate`, from Android 15). */
+    internal fun preferFrameRate(rate: Float) { if (Build.VERSION.SDK_INT >= 35) requestedFrameRate = rate }
     internal fun watchFrames(on: Boolean) {
         val window = activity?.window ?: return
         frameWatch?.let { window.removeOnFrameMetricsAvailableListener(it); frameWatch = null }
