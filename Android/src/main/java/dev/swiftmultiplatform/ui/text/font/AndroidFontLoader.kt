@@ -20,6 +20,7 @@ package dev.swiftmultiplatform.ui.text.font
 import android.content.Context
 import android.graphics.Typeface
 import android.graphics.Paint
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import androidx.core.provider.FontRequest
@@ -31,6 +32,13 @@ import java.util.concurrent.Executors
 internal object AndroidFontLoader {
     /** Typefaces by a name of their own: those the app registered, and those downloaded. */
     val kept = ConcurrentHashMap<String, Typeface>()
+    /** The name of each typeface Swift was handed: the same one gets the same name, so its families are equal. Kept for good. */
+    private val named = HashMap<Typeface, String>()
+    @Synchronized fun keep(typeface: Typeface): String {
+        val name = named.getOrPut(typeface) { "typeface:${named.size}".also { kept[it] = typeface } }
+        val weight = if (Build.VERSION.SDK_INT >= 28) typeface.weight else if (typeface.isBold) 700 else 400
+        return "$name\t$weight\t${if (typeface.isItalic) 1 else 0}"
+    }
     private val main by lazy { Handler(Looper.getMainLooper()) }
     private val loads by lazy { Executors.newSingleThreadExecutor() }
 

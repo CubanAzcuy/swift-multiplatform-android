@@ -598,6 +598,9 @@ object Bridge {
     }
     /** A typeface made in Kotlin, which Swift then names with `Typeface(name:)` or `Font(name)`. */
     @JvmStatic fun registerTypeface(name: String, typeface: Typeface) { dev.swiftmultiplatform.ui.text.font.AndroidFontLoader.kept[name] = typeface }
+    /** Swift's `Typeface(javaObject)`: the typeface under a name, as `name weight italic`; empty for anything else. */
+    @JvmStatic fun keepTypeface(typeface: Any?): String =
+        if (typeface is Typeface) dev.swiftmultiplatform.ui.text.font.AndroidFontLoader.keep(typeface) else ""
     /** A font asked for by Swift has arrived, or [failure] says why not. */
     @JvmStatic external fun fontLoaded(id: Int, failure: String?)
     /** A face's name or file and variation settings; see FontFaces in Swift. */
