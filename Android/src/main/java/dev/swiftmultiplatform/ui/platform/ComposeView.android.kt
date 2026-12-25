@@ -129,10 +129,21 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
     internal inline fun <T> mine(block: () -> T): T = Bridge.on(this, block)
     override fun dispatchHoverEvent(e: MotionEvent): Boolean = mine {
         if (accessibility.dispatchHoverEvent(e)) return@mine true
-        if (started && e.getToolType(0) == MotionEvent.TOOL_TYPE_MOUSE) Bridge.mouse(if (e.actionMasked == MotionEvent.ACTION_HOVER_EXIT) 2 else 1, e.x, e.y, 0f, 0f, 0f, 0f)
+        if (started && e.getToolType(0) == MotionEvent.TOOL_TYPE_MOUSE) {
+            val exit = e.actionMasked == MotionEvent.ACTION_HOVER_EXIT
+            // AndroidComposeView: Android sends an exit right before a press too. It waits, and a press that follows drops it.
+            if (exit && e.x >= 0 && e.x <= width && e.y >= 0 && e.y <= height) {
+                if (e.buttonState == 0) { hoverExit?.let(::removeCallbacks); hoverExit = hoverGone(e.x, e.y).also { postDelayed(it, 8) } }
+            } else { sendHoverExit(); Bridge.mouse(if (exit) 2 else 1, e.x, e.y, 0f, 0f, 0f, 0f) }
+        }
         super.dispatchHoverEvent(e)
     }
+    private var hoverExit: Runnable? = null
+    private fun hoverGone(x: Float, y: Float) = Runnable { hoverExit = null; if (started) mine { Bridge.mouse(2, x, y, 0f, 0f, 0f, 0f) } }
+    /** Sends an exit that still waits, at once. */
+    private fun sendHoverExit() { hoverExit?.let { removeCallbacks(it); it.run() } }
     override fun onGenericMotionEvent(e: MotionEvent): Boolean = mine {
+        if (e.actionMasked != MotionEvent.ACTION_SCROLL) sendHoverExit() else hoverExit?.let { removeCallbacks(it); hoverExit = null }
         if (started && e.actionMasked == MotionEvent.ACTION_SCROLL && e.isFromSource(android.view.InputDevice.SOURCE_ROTARY_ENCODER)) {
             val c = android.view.ViewConfiguration.get(context)
             if (Bridge.mouse(3, e.deviceId.toFloat(), 0f, 0f, e.getAxisValue(MotionEvent.AXIS_SCROLL), c.scaledHorizontalScrollFactor, c.scaledVerticalScrollFactor)) return@mine true
@@ -842,6 +853,7 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
 
     override fun onInterceptTouchEvent(e: MotionEvent) = true
     override fun onTouchEvent(e: MotionEvent): Boolean {
+        hoverExit?.let { if (e.actionMasked != MotionEvent.ACTION_DOWN || e.getToolType(0) != MotionEvent.TOOL_TYPE_MOUSE) sendHoverExit() else { removeCallbacks(it); hoverExit = null } }
         touching = e
         // AndroidComposeView.dispatchTouchEvent: a parent view may not take over what moves here, and a touch that nothing here
         // listens to is for the views behind.
