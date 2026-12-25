@@ -789,6 +789,8 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
             40 -> i += 7
             41 -> i += 5
             42 -> i += 2 + c[i + 1]
+            43 -> i += 23
+            44 -> i += 2
             else -> error("command ${c[i]}")
         }
         before?.let { drop(l, it) }
@@ -1016,8 +1018,11 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
     private var textStyled = false; private var textStroke = -1f; private var textCap = 0
     private var shrink = 0f
     private val picturePaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    /** Set by the app's enableZ, for the layer being played. */
+    private var appZ = false
     private fun play(cv: Canvas, l0: Layer) {
         var i = 0
+        appZ = false
         while (i < c.size) when (val op = c[i]) {
             10 -> {
                 val r = g(i + 5); val stroke = g(i + 6)
@@ -1031,7 +1036,8 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
             }
             11 -> {
                 val k = layer(c[i + 1]); k.raised = k.node.elevation > 0
-                if (k.raised) { cv.enableZ(); cv.drawRenderNode(k.node); cv.disableZ() } else cv.drawRenderNode(k.node)
+                // Where the app has enabled Z itself (command 44), it stays on for the layers that follow.
+                if (k.raised && !appZ) { cv.enableZ(); cv.drawRenderNode(k.node); cv.disableZ() } else cv.drawRenderNode(k.node)
                 i += 2
             }
             12 -> {
@@ -1070,6 +1076,18 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
                 matrix.setValues(m9); cv.concat(matrix); i += 12
             }
             15 -> { cv.restore(); i += 1 }
+            // Canvas.concat with perspective: clip, an affine, android.graphics.Matrix's nine, and back to the canvas's corner.
+            43 -> {
+                cv.save()
+                if (c[i + 1] != 0) cv.clipRect(g(i + 2), g(i + 3), g(i + 4), g(i + 5))
+                m9[0] = g(i + 6); m9[3] = g(i + 7); m9[1] = g(i + 8); m9[4] = g(i + 9); m9[2] = g(i + 10); m9[5] = g(i + 11); m9[6] = 0f; m9[7] = 0f; m9[8] = 1f
+                matrix.setValues(m9); cv.concat(matrix)
+                for (k in 0 until 9) m9[k] = g(i + 12 + k)
+                matrix.setValues(m9); cv.concat(matrix)
+                m9[6] = 0f; m9[7] = 0f
+                cv.translate(g(i + 21), g(i + 22)); i += 23
+            }
+            44 -> { appZ = c[i + 1] != 0; if (appZ) cv.enableZ() else cv.disableZ(); i += 2 }
             17 -> {
                 paint.color = c[i + 1]; useWideColor(); val s = g(i + 2)
                 paint.style = if (s >= 0) Paint.Style.STROKE else Paint.Style.FILL; if (s >= 0) paint.strokeWidth = s
