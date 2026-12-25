@@ -291,6 +291,15 @@ object Bridge {
 
     // Embedded views. Swift measures and places them, and hands touches on; see AndroidView.android.swift.
     @JvmStatic fun activity(): Context = context()
+    /** Compose's ViewTreeHostDefaultProvider: a tag of the view or of a view above it. */
+    @JvmStatic fun viewTreeHostDefault(view: Int, tagKey: Int): Any? {
+        var current: View? = views[view]
+        while (current != null) {
+            current.getTag(tagKey)?.let { return it }
+            current = current.parent as? View
+        }
+        return null
+    }
     @JvmStatic fun addView(id: Int, v: View) { host?.host(id, v) }
     @JvmStatic fun removeView(id: Int) { host?.unhost(id) }
     @JvmStatic fun measureView(id: Int, minW: Int, maxW: Int, minH: Int, maxH: Int): Long = host?.holders?.get(id)?.measureFor(minW, maxW, minH, maxH) ?: 0
