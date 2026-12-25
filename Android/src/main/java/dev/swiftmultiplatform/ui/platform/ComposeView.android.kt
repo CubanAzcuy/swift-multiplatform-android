@@ -72,6 +72,8 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
     private var buffer = ByteBuffer.allocateDirect(256 * 1024).order(ByteOrder.nativeOrder())
     private var w = buffer.asIntBuffer()
     companion object {
+        /** For checks, before the view starts: keeps what each frame took. */
+        @JvmField var measures = false
         /** By Swift's layer numbers, for all views: Swift says once that a layer is gone, to whichever view draws next. */
         private val layers = SparseArray<Layer>()
     }
@@ -153,7 +155,7 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
      * leaves the app one buffer ahead of the screen for as long as something animates ("buffer stuffing").
      */
     private var holding = false
-    // For the checks.
+    // How long each frame took and what it did, where `measures` is on.
     val swiftNs = ArrayList<Long>(); val replayNs = ArrayList<Long>(); val recorded = ArrayList<Int>(); val propsChanged = ArrayList<Int>()
     val stages = ArrayList<IntArray>()
 
@@ -605,8 +607,10 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
         val t2 = System.nanoTime()
         windows.invalidate(); for (w in windows.all()) w.accessibility.onFrame()
         accessibility.onFrame(); contentCapture?.onFrame(); textOverlays.onFrame(); magnifiers.onFrame(); updateBack(); updateBarIcons()
-        swiftNs += t1 - t0; replayNs += t2 - t1; recorded += if (n > 0) Bridge.stat(2) else 0; propsChanged += if (n > 0) Bridge.stat(3) else 0
-        stages += intArrayOf(Bridge.stat(4), Bridge.stat(5), Bridge.stat(6))
+        if (measures) {
+            swiftNs += t1 - t0; replayNs += t2 - t1; recorded += if (n > 0) Bridge.stat(2) else 0; propsChanged += if (n > 0) Bridge.stat(3) else 0
+            stages += intArrayOf(Bridge.stat(4), Bridge.stat(5), Bridge.stat(6))
+        }
         if (wanted && !holding) frames.schedule()
     }
     private fun drawContent(canvas: Canvas) {
