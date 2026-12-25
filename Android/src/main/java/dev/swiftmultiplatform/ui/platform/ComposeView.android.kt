@@ -791,9 +791,21 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
             9 -> { darkBarIcons = a != 0; applyBarIcons() }
             18 -> keepScreenOn = a != 0
             20 -> try { playSoundEffect(android.view.SoundEffectConstants.CLICK) } catch (_: android.os.DeadObjectException) {}
+            // RectListNode.swift: the system's own list, without what others have put there.
+            21 -> if (Build.VERSION.SDK_INT >= 29) systemGestureExclusionRects = systemGestureExclusionRects + Rect(a, b, c, d)
+            22 -> if (Build.VERSION.SDK_INT >= 29) systemGestureExclusionRects = systemGestureExclusionRects - Rect(a, b, c, d)
+            23 -> if (Build.VERSION.SDK_INT >= 33) preferKeepClearRects = preferKeepClearRects + Rect(a, b, c, d)
+            24 -> if (Build.VERSION.SDK_INT >= 33) preferKeepClearRects = preferKeepClearRects - Rect(a, b, c, d)
+            // SecureFlagPolicy.swift. A window that the app made secure itself stays so.
+            25 -> activity?.window?.let { w ->
+                val flag = android.view.WindowManager.LayoutParams.FLAG_SECURE
+                if (a != 0) { if (w.attributes.flags and flag == 0) { w.addFlags(flag); madeSecure = true } }
+                else if (madeSecure) { w.clearFlags(flag); madeSecure = false }
+            }
             19 -> if (Build.VERSION.SDK_INT >= 35) setContentSensitivity(if (a != 0) CONTENT_SENSITIVITY_SENSITIVE else CONTENT_SENSITIVITY_NOT_SENSITIVE)
         }
     }
+    private var madeSecure = false
     private val keysDown = HashSet<Int>()
     private val deadKeys = dev.swiftmultiplatform.foundation.text.DeadKeyCombiner()
     override fun onKeyDown(code: Int, e: KeyEvent): Boolean = mine {
