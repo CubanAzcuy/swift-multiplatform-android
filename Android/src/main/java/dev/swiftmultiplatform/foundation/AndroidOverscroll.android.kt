@@ -54,6 +54,7 @@ internal object OverscrollEffects {
             7 -> e.onInvalidate?.invoke()
             8 -> return e.getOrCreate(side).absorbToRelaxIfNeeded(a, b, context.resources.displayMetrics.density)
             9 -> e.color = (a.toInt() shl 16) or b.toInt()
+            10 -> e.glowPadding[side] = a
         }
         return 0f
     }
@@ -68,6 +69,8 @@ internal class EdgeEffects(private val context: Context) {
     private val negations = arrayOfNulls<EdgeEffect>(4)
     /** The glow's, before Android 12. Told before the first edge is made. */
     var color = 0xff666666.toInt()
+    /** Where the glow begins at each edge, in pixels. */
+    val glowPadding = FloatArray(4)
     /** Where the finger is along each edge, as last pulled. */
     val across = FloatArray(4) { 0.5f }
     /** Asks for the layer to be drawn again. */
@@ -99,7 +102,8 @@ internal class EdgeEffects(private val context: Context) {
     /** Draws `content` with the effect. Returns whether it goes on moving. */
     inline fun draw(canvas: Canvas, w: Int, h: Int, content: (Canvas) -> Unit): Boolean {
         updateSize(w, h)
-        if (w == 0 || h == 0) { content(canvas); return false }
+        // A software canvas draws no RenderNode, and no edge effect (Compose's check).
+        if (w == 0 || h == 0 || !canvas.isHardwareAccelerated) { content(canvas); return false }
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) { content(canvas); return drawGlow(canvas) }
         val node = begin()
         if (node == null) { content(canvas); return false }
@@ -149,9 +153,10 @@ internal class EdgeEffects(private val context: Context) {
             if (e.isFinished) continue
             canvas.save()
             when (s) {
-                LEFT -> { canvas.rotate(270f); canvas.translate(-height.toFloat(), 0f) }
-                RIGHT -> { canvas.rotate(90f); canvas.translate(0f, -width.toFloat()) }
-                BOTTOM -> { canvas.rotate(180f); canvas.translate(-width.toFloat(), -height.toFloat()) }
+                LEFT -> { canvas.rotate(270f); canvas.translate(-height.toFloat(), glowPadding[LEFT]) }
+                TOP -> canvas.translate(0f, glowPadding[TOP])
+                RIGHT -> { canvas.rotate(90f); canvas.translate(0f, glowPadding[RIGHT] - width) }
+                BOTTOM -> { canvas.rotate(180f); canvas.translate(-width.toFloat(), glowPadding[BOTTOM] - height) }
             }
             moves = e.draw(canvas) || moves
             canvas.restore()
