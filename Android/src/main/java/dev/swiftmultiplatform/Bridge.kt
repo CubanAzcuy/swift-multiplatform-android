@@ -508,7 +508,7 @@ object Bridge {
             var i = HEADER
             while (i < size) {
                 out.add(i)
-                i += 3 + when (get(i)) { 1, 10 -> 2; 2, 6 -> 1; 3, 9 -> 4; 4, 5, 8 -> 1 + get(i + 3); else -> 5 }
+                i += 3 + when (get(i)) { 1, 10 -> 2; 2, 6 -> 1; 3 -> 4; 4, 5, 8, 9 -> 1 + get(i + 3); else -> 5 }
             }
             out.toIntArray()
         }
@@ -532,6 +532,15 @@ object Bridge {
                 5 -> p.textLocales = android.os.LocaleList.forLanguageTags(e.string(r + 3))
                 10 -> { p.textScaleX *= e.float(r + 3); p.textSkewX += e.float(r + 4) }
             }
+        }
+    }
+    /** A DrawStyleSpan's path effect (AndroidPathEffect.android.kt), from [at], which is left after it. */
+    private fun spanEffect(e: Extra, at: IntArray): android.graphics.PathEffect {
+        val i = at[0]
+        return when (e[i]) {
+            1 -> { val n = e[i + 1]; at[0] = i + 3 + n; android.graphics.DashPathEffect(FloatArray(n) { e.float(i + 3 + it) }, e.float(i + 2)) }
+            2 -> { at[0] = i + 2; android.graphics.CornerPathEffect(e.float(i + 1)) }
+            else -> { at[0] = i + 1; val outer = spanEffect(e, at); android.graphics.ComposePathEffect(outer, spanEffect(e, at)) }
         }
     }
     /** Same span classes as Compose: nine words for each span, and droidExtra's records. */
@@ -561,9 +570,10 @@ object Bridge {
                 8 -> {
                     val n = e[r + 8]
                     set(ShaderBrushSpan(e[r + 4], e[r + 5], e.float(r + 6), FloatArray(4) { e.float(r + 9 + it) },
-                        IntArray(n) { e[r + 13 + it] }, FloatArray(n) { e.float(r + 13 + n + it) }), a, b)
+                        IntArray(n) { e[r + 13 + it] }, FloatArray(n) { e.float(r + 13 + n + it) },
+                        if (e[r + 4] == 3) AndroidImageBitmaps[e[r + 13]] else null), a, b)
                 }
-                9 -> set(DrawStyleSpan(e.float(r + 3), e[r + 4], e[r + 5], e.float(r + 6)), a, b)
+                9 -> set(DrawStyleSpan(e.float(r + 4), e[r + 5], e[r + 6], e.float(r + 7), if (e[r + 3] > 4) spanEffect(e, intArrayOf(r + 8)) else null), a, b)
                 10 -> { set(ScaleXSpan(e.float(r + 3)), a, b); set(SkewXSpan(e.float(r + 4)), a, b) }
                 7 -> set(PlaceholderSpan(if (e[r + 4] != 0) e.float(r + 3) else sp(e.float(r + 3)), e[r + 4] != 0,
                     if (e[r + 6] != 0) e.float(r + 5) else sp(e.float(r + 5)), e[r + 6] != 0, e[r + 7]), a, b)

@@ -22,13 +22,15 @@ import android.text.style.CharacterStyle
 import android.text.style.UpdateAppearance
 
 /** Part of a text filled ([width] below 0) or outlined. [cap] and [join] as Swift numbers them: 0, 1 round, 2 square or bevel. */
-internal class DrawStyleSpan(private val width: Float, private val cap: Int, private val join: Int, private val miter: Float) :
+internal class DrawStyleSpan(private val width: Float, private val cap: Int, private val join: Int, private val miter: Float,
+                             private val effect: android.graphics.PathEffect? = null) :
     CharacterStyle(), UpdateAppearance {
     override fun updateDrawState(textPaint: TextPaint?) {
         textPaint?.run {
-            if (width < 0) { style = Paint.Style.FILL; return }
+            if (width < 0) { style = Paint.Style.FILL; pathEffect = null; return }
             style = Paint.Style.STROKE
             strokeWidth = width
+            pathEffect = effect
             strokeMiter = miter
             strokeJoin = when (join) { 1 -> Paint.Join.ROUND; 2 -> Paint.Join.BEVEL; else -> Paint.Join.MITER }
             strokeCap = when (cap) { 1 -> Paint.Cap.ROUND; 2 -> Paint.Cap.SQUARE; else -> Paint.Cap.BUTT }
