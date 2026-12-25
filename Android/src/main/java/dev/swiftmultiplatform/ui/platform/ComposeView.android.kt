@@ -827,7 +827,12 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
     }
 
     override fun onInterceptTouchEvent(e: MotionEvent) = true
+    /** canScroll asks about where the finger last went down (AndroidComposeView.lastDownPointerPosition). */
+    private var downX = Float.NaN; private var downY = Float.NaN
+    override fun canScrollHorizontally(direction: Int) = !downX.isNaN() && mine { accessibility.canScroll(false, direction, downX, downY) }
+    override fun canScrollVertically(direction: Int) = !downX.isNaN() && mine { accessibility.canScroll(true, direction, downX, downY) }
     override fun onTouchEvent(e: MotionEvent): Boolean {
+        if (e.actionMasked == MotionEvent.ACTION_DOWN) { downX = e.x; downY = e.y }
         touching = e
         if (started && mine { motionEventAdapter.send(e) }) parent?.requestDisallowInterceptTouchEvent(true)
         touching = null

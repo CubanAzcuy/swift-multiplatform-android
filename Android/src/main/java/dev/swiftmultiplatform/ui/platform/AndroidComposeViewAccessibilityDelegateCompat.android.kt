@@ -52,6 +52,15 @@ private const val SendRecurringAccessibilityEventsIntervalMillis = 100L
 private const val AccessibilitySliderStepsCount = 20
 private const val TextTraversedEventTimeoutMillis = 1000L
 private const val ParcelSafeTextLength = 100000
+private const val ExtraDataTestTagKey = "androidx.compose.ui.semantics.testTag"
+private const val ExtraDataIdKey = "androidx.compose.ui.semantics.id"
+private const val ExtraDataTraversalBeforeKey = "android.view.accessibility.extra.EXTRA_DATA_TEST_TRAVERSALBEFORE_VAL"
+private const val ExtraDataTraversalAfterKey = "android.view.accessibility.extra.EXTRA_DATA_TEST_TRAVERSALAFTER_VAL"
+
+/** A custom property with an accessibility extra key: 0 text, 1 whole, 2 fraction, 3 yes or no. */
+private class Extra(val key: String, val kind: Int, val value: String)
+/** One SpanStyle of a text, as AnnotatedString.toAccessibilitySpannableString reads it. */
+private class TextLook(val start: Int, val end: Int, val color: Int?, val background: Int?, val weight: Int, val italic: Int, val size: Float, val decoration: Int, val locale: String?, val family: String?)
 
 private enum class Role { Button, Checkbox, Switch, RadioButton, Tab, Image, DropdownList, ValuePicker, Carousel }
 /** Same numbers as SemanticsBit in Swift. */
@@ -96,6 +105,12 @@ private class Node(val id: Int, val parent: Node?) {
     var testTagAsResourceId = false; var accessibilityClassName: String? = null
     var contentHints: String? = null; var dataType = -1; var fillText: String? = null
     var links: List<Link> = emptyList()
+    var hintText: String? = null; var maxTextLength = -1; var textX = 0; var textY = 0; var fillKind = 1
+    var editable = false; var textEntryKey = false; var passwordShown = false; var sensitive = false; var notSensitive = false; var rtl = false
+    var extras: List<Extra> = emptyList(); var looks: List<TextLook> = emptyList()
+    var textColor: Int? = null; var linkColor: Int? = null; var backgroundColor: Int? = null
+    /** IsSensitiveData of the merged configuration. */
+    val sensitiveData: Boolean get() = sensitive || merging && !clearing && children.any { !it.isFake && !it.merging && it.sensitiveData }
     var actions = 0; val labels = SparseArray<String>(); var customActions: List<String> = emptyList()
     var children: List<Node> = emptyList()
 
@@ -208,13 +223,19 @@ internal class AndroidComposeViewAccessibilityDelegateCompat(private val view: C
             val id = n(); val x = Node(id, all[n()]); all[id] = x; x.parent?.let { kids.getOrPut(it.id) { ArrayList() } += x }
             val f = n(); fun bit(v: Int) = f and v != 0
             x.merging = bit(1); x.clearing = bit(2); x.hasShape = bit(4); x.heading = bit(8); x.disabled = bit(16); x.password = bit(32); x.hidden = bit(64); x.selectableGroup = bit(128); x.important = bit(256); x.testTagAsResourceId = bit(512)
+            x.editable = bit(1024); x.textEntryKey = bit(2048); x.passwordShown = bit(4096); x.sensitive = bit(8192); x.rtl = bit(16384); x.notSensitive = bit(32768)
             r(x.touch); r(x.unclipped); r(x.visible); r(x.whole)
             x.role = n().let { if (it < 0) null else Role.entries[it] }; x.toggle = n(); x.selected = n(); x.focused = n(); x.live = n(); x.traversalIndex = f(); x.isTraversalGroup = b()
             val hasProgress = b(); val p = Progress(f(), f(), f(), n()); if (hasProgress) x.progress = p
             val hasCollection = b(); val c = intArrayOf(n(), n()); if (hasCollection) x.collection = c
             val hasItem = b(); val it = intArrayOf(n(), n(), n(), n()); if (hasItem) x.item = it
             x.horizontal = axis(); x.vertical = axis(); x.viewport = f(); x.selectionStart = n(); x.selectionEnd = n(); x.layout = n(); x.nativeView = n()
-            x.contentDescription = s(); x.text = s(); x.stateDescription = s(); x.paneTitle = s(); x.testTag = s(); x.error = s(); x.editableText = s(); x.accessibilityClassName = s(); x.contentHints = s(); x.dataType = n(); x.fillText = s()
+            x.contentDescription = s(); x.text = s(); x.stateDescription = s(); x.paneTitle = s(); x.testTag = s(); x.error = s(); x.editableText = s(); x.accessibilityClassName = s(); x.contentHints = s(); x.dataType = n(); x.fillText = s(); x.fillKind = n()
+            x.hintText = s(); x.maxTextLength = n(); x.textX = n(); x.textY = n()
+            x.extras = List(n()) { Extra(s() ?: "", n(), s() ?: "") }
+            fun color(): Int? { val has = n() != 0; val v = n(); return if (has) v else null }
+            x.textColor = color(); x.linkColor = color(); x.backgroundColor = color()
+            x.looks = List(n()) { TextLook(n(), n(), color(), color(), n(), n(), f(), n(), s(), s()) }
             x.actions = n(); for (k in 0 until 19) if (x.actions and (1 shl k) != 0) s()?.let { l -> x.labels.put(1 shl k, l) }
             x.customActions = List(n()) { s() ?: "" }
             x.links = List(n()) { Link(n(), n(), s()) }
@@ -270,14 +291,14 @@ internal class AndroidComposeViewAccessibilityDelegateCompat(private val view: C
     private fun setTraversalValues() {
         before.clear(); after.clear()
         val r = root ?: return
-        val order = sorted(listOf(r))
+        val order = sorted(listOf(r), r.rtl)
         for (i in 1..order.lastIndex) { before[virtualId(order[i - 1])] = order[i].id; after[order[i].id] = virtualId(order[i - 1]) }
     }
-    private fun sorted(list: List<Node>): List<Node> {
+    private fun sorted(list: List<Node>, rtl: Boolean): List<Node> {
         val inContainers = HashMap<Node, List<Node>>(); val geometry = ArrayList<Node>()
         fun search(n: Node) {
             if ((n.isTraversalGroup || n.isScreenReaderFocusable) && current.indexOfKey(virtualId(n)) >= 0) geometry += n
-            if (n.isTraversalGroup) inContainers[n] = sorted(realChildren(n)) else realChildren(n).forEach(::search)
+            if (n.isTraversalGroup) inContainers[n] = sorted(realChildren(n), n.rtl) else realChildren(n).forEach(::search)
         }
         list.forEach(::search)
         class Row(var top: Int, var bottom: Int, val nodes: MutableList<Node>)
@@ -288,7 +309,6 @@ internal class AndroidComposeViewAccessibilityDelegateCompat(private val view: C
             if (row != null) { row.top = max(row.top, t); row.bottom = min(row.bottom, b); row.nodes += n } else rows += Row(t, b, mutableListOf(n))
         }
         rows.sortWith(compareBy({ it.top }, { it.bottom }))
-        val rtl = view.layoutDirection == View.LAYOUT_DIRECTION_RTL
         val across = compareBy<Node>({ if (rtl) -it.visible.right else it.visible.left }, { it.visible.top }, { it.visible.bottom }, { if (rtl) -it.visible.left else it.visible.right }, { it.order })
         val out = ArrayList<Node>()
         for (r in rows) { r.nodes.sortWith(across); out += r.nodes }
@@ -324,7 +344,11 @@ internal class AndroidComposeViewAccessibilityDelegateCompat(private val view: C
             if (n.disabled) s.setEnabled(false)
             val type = if (n.dataType >= 0) n.dataType else if (n.has(SetText)) View.AUTOFILL_TYPE_TEXT else if (n.toggle >= 0) View.AUTOFILL_TYPE_TOGGLE else -1
             if (type >= 0) s.setAutofillType(type)
-            (n.fillText ?: n.editableText)?.let { s.setAutofillValue(android.view.autofill.AutofillValue.forText(it)) }
+            n.editableText?.let { s.setAutofillValue(android.view.autofill.AutofillValue.forText(dev.swiftmultiplatform.ui.autofill.trimToSafeLength(it))) }
+            n.fillText?.let { s.setAutofillValue(when (n.fillKind) {
+                2 -> android.view.autofill.AutofillValue.forToggle(it == "true"); 3 -> android.view.autofill.AutofillValue.forList(it.toInt())
+                4 -> android.view.autofill.AutofillValue.forDate(it.toLong()); else -> android.view.autofill.AutofillValue.forText(it)
+            }) }
             val hints = n.contentHints?.split('\n')
             hints?.let { s.setAutofillHints(it.toTypedArray()) }
             s.setDimens(n.whole.left, n.whole.top, 0, 0, n.whole.width(), n.whole.height())
@@ -332,12 +356,14 @@ internal class AndroidComposeViewAccessibilityDelegateCompat(private val view: C
             if (n.toggle >= 0) { s.setCheckable(true); s.setChecked(n.toggle == 1) }
             else if (n.selected >= 0 && n.role != Role.Tab) { s.setCheckable(true); s.setChecked(n.selected == 1) }
             val password = n.password || hints?.contains(View.AUTOFILL_HINT_PASSWORD) == true
-            s.setDataIsSensitive(true)
+            s.setDataIsSensitive(password || !n.notSensitive)
             s.setVisibility(if (n.hidden) View.INVISIBLE else View.VISIBLE)
             val t = StringBuilder().also { text(n, it) }
             if (t.isNotEmpty()) { s.setText(t); s.setClassName("android.widget.TextView") }
+            if (n.children.none { !it.isFake }) n.role?.let { r -> legacyClassName(r)?.let { s.setClassName(it) } }
             if (n.has(SetText)) {
                 s.setClassName("android.widget.EditText")
+                if (n.maxTextLength >= 0) s.setMaxTextLength(n.maxTextLength)
                 if (password) s.setInputType(android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD)
             }
         }
@@ -353,20 +379,51 @@ internal class AndroidComposeViewAccessibilityDelegateCompat(private val view: C
     }
     // endregion
 
+    private fun legacyClassName(r: Role) = when (r) {
+        Role.Button -> "android.widget.Button"; Role.Checkbox -> "android.widget.CheckBox"; Role.RadioButton -> "android.widget.RadioButton"
+        Role.Image -> "android.widget.ImageView"; Role.DropdownList -> "android.widget.Spinner"; Role.ValuePicker -> "android.widget.NumberPicker"
+        else -> null
+    }
+
     // region AccessibilityNodeProvider
 
     override fun createAccessibilityNodeInfo(virtualViewId: Int): AccessibilityNodeInfo? {
         update()
         val (node, bounds) = current[virtualViewId] ?: return null
+        if (node.sensitiveData && !isRequestFromTool) return null
         val info = AccessibilityNodeInfo.obtain()
         if (virtualViewId == HOST_VIEW_ID) info.setParent(view.parentForAccessibility as? View) else info.setParent(view, virtualId(node.parent!!))
         info.setSource(view, virtualViewId)
-        view.getLocationOnScreen(at)
-        info.setBoundsInScreen(Rect(bounds).apply { offset(at[0], at[1]) })
+        info.setBoundsInScreen(Rect().also { toScreen(RectF(bounds)).round(it) })
+        if (Build.VERSION.SDK_INT >= 34) info.isAccessibilityDataSensitive = node.sensitiveData
         populate(virtualViewId, info, node)
         return info
     }
     private val at = IntArray(2)
+    /** AndroidComposeView.localToScreen: a scaled or turned view, or parent, moves and sizes what is in it. */
+    private fun toScreen(r: RectF): RectF {
+        var v: View? = view; var transformed = false
+        while (v != null && !transformed) { transformed = !v.matrix.isIdentity; v = v.parent as? View }
+        if (transformed) android.graphics.Matrix().also { view.transformMatrixToGlobal(it) }.mapRect(r)
+        else { view.getLocationOnScreen(at); r.offset(at[0].toFloat(), at[1].toFloat()) }
+        return r
+    }
+    private val isRequestFromTool get() = Build.VERSION.SDK_INT < 34 || manager.isRequestFromAccessibilityTool
+
+    /** AndroidComposeViewAccessibilityDelegateCompat.canScroll, at where the finger went down. */
+    fun canScroll(vertical: Boolean, direction: Int, x: Float, y: Float): Boolean {
+        if (android.os.Looper.getMainLooper().thread != Thread.currentThread()) return false
+        update()
+        for (i in 0 until current.size()) {
+            val (n, b) = current.valueAt(i)
+            if (!b.contains(x.toInt(), y.toInt())) continue
+            val range = (if (vertical) n.vertical else n.horizontal) ?: continue
+            var d = if (range.reverseScrolling) -direction else direction
+            if (direction == 0 && range.reverseScrolling) d = -1
+            if (if (d < 0) range.value > 0 else range.value < range.maxValue) return true
+        }
+        return false
+    }
 
     private fun AccessibilityNodeInfo.add(id: Int, label: String?) = addAction(AccessibilityAction(id, label))
 
@@ -389,7 +446,7 @@ internal class AndroidComposeViewAccessibilityDelegateCompat(private val view: C
         var order = 0
         for (c in n.children) if (current.indexOfKey(c.id) >= 0) {
             val holder = if (c.nativeView >= 0) view.holders[c.nativeView] else null
-            if (holder != null) info.addChild(holder) else info.addChild(view, c.id)
+            if (holder != null) info.addChild(holder) else if (isRequestFromTool || !c.sensitiveData) info.addChild(view, c.id)
             drawingOrder[c.id] = order++
         }
         if (id == accessibilityFocused) { info.isAccessibilityFocused = true; info.addAction(AccessibilityAction.ACTION_CLEAR_ACCESSIBILITY_FOCUS) }
@@ -404,7 +461,9 @@ internal class AndroidComposeViewAccessibilityDelegateCompat(private val view: C
         if (!n.merging || n.children.isEmpty()) info.contentDescription = n.contentDescription
         info.isHeading = n.heading
         if (id != HOST_VIEW_ID) drawingOrder[n.id]?.let { info.drawingOrder = it }
-        info.isPassword = n.password; info.isEditable = n.has(SetText); info.isEnabled = n.enabled
+        info.isPassword = n.password && !n.passwordShown; info.isEditable = n.editable; info.maxTextLength = n.maxTextLength; info.isEnabled = n.enabled
+        n.hintText?.let { info.hintText = it }
+        if (n.textEntryKey) info.isTextEntryKey = true
         info.isFocusable = n.focused >= 0
         if (info.isFocusable) { info.isFocused = n.focused == 1; info.addAction(if (info.isFocused) AccessibilityAction.ACTION_CLEAR_FOCUS else AccessibilityAction.ACTION_FOCUS) }
         info.isVisibleToUser = !n.hidden && !(if (n.isFake) n.parent!! else n).touch.isEmpty
@@ -430,7 +489,13 @@ internal class AndroidComposeViewAccessibilityDelegateCompat(private val view: C
             if (n.contentDescription.isNullOrEmpty() && n.hasTextLayout && !n.excludeLineAndPage)
                 info.movementGranularities = info.movementGranularities or AccessibilityNodeInfo.MOVEMENT_GRANULARITY_LINE or AccessibilityNodeInfo.MOVEMENT_GRANULARITY_PAGE
         }
-        if (!info.text.isNullOrEmpty() && n.hasTextLayout) info.availableExtraData = listOf(AccessibilityNodeInfo.EXTRA_DATA_TEXT_CHARACTER_LOCATION_KEY)
+        info.availableExtraData = buildList {
+            add(ExtraDataIdKey)
+            if (!info.text.isNullOrEmpty() && n.hasTextLayout) add(AccessibilityNodeInfo.EXTRA_DATA_TEXT_CHARACTER_LOCATION_KEY)
+            if (Build.VERSION.SDK_INT >= 37 && hasRenderingInfo(info, n)) add(AccessibilityNodeInfo.EXTRA_DATA_RENDERING_INFO_KEY)
+            if (n.testTag != null) add(ExtraDataTestTagKey)
+            for (e in n.extras) add(e.key)
+        }
         n.progress?.let {
             info.className = if (n.has(SetProgress)) "android.widget.SeekBar" else "android.widget.ProgressBar"
             if (!it.indeterminate) info.rangeInfo = AccessibilityNodeInfo.RangeInfo.obtain(AccessibilityNodeInfo.RangeInfo.RANGE_TYPE_FLOAT, it.start, it.end, it.current)
@@ -441,7 +506,7 @@ internal class AndroidComposeViewAccessibilityDelegateCompat(private val view: C
         }
         if (n.enabled && n.has(SetProgress)) info.add(android.R.id.accessibilityActionSetProgress, n.labels[SetProgress])
         setCollectionInfo(n, info); setCollectionItemInfo(n, info)
-        val rtl = view.layoutDirection == View.LAYOUT_DIRECTION_RTL
+        val rtl = n.rtl
         if (n.has(ScrollBy)) for (x in arrayOf(n.horizontal, n.vertical)) if (x != null) {
             val across = x === n.horizontal
             if (n.collection == null && !n.selectableGroup) info.className = if (across) "android.widget.HorizontalScrollView" else "android.widget.ScrollView"
@@ -462,6 +527,8 @@ internal class AndroidComposeViewAccessibilityDelegateCompat(private val view: C
             if (n.has(Expand)) info.add(AccessibilityNodeInfo.ACTION_EXPAND, n.labels[Expand])
             if (n.has(Collapse)) info.add(AccessibilityNodeInfo.ACTION_COLLAPSE, n.labels[Collapse])
             if (n.has(Dismiss)) info.add(AccessibilityNodeInfo.ACTION_DISMISS, n.labels[Dismiss])
+            // As many as Compose has ids for (AccessibilityActionsResourceIds).
+            check(n.customActions.size < 32) { "Can't have more than 32 custom actions for one widget" }
             val ids = customActionIds(n)
             for (l in n.customActions) info.add(ids[l]!!, l)
         }
@@ -472,17 +539,35 @@ internal class AndroidComposeViewAccessibilityDelegateCompat(private val view: C
     }
     private fun linked(n: Node): CharSequence? {
         val text = n.infoText ?: return null
-        if (n.links.isEmpty() || n.editableText != null) return text
+        if (n.links.isEmpty() && n.looks.isEmpty() || n.editableText != null) return trim(text)
         val out = SpannableString(text)
-        n.links.forEachIndexed { i, l ->
-            if (l.start < 0 || l.end > text.length || l.start >= l.end) return@forEachIndexed
-            val span = l.url?.let { URLSpan(it) } ?: object : ClickableSpan() {
-                override fun onClick(widget: View) { view.mine { Bridge.semanticsAction(n.id, 2000 + i, 0f, 0f, null) } }
-            }
-            out.setSpan(span, l.start, l.end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        fun span(what: Any, start: Int, end: Int) { if (start >= 0 && end <= text.length && start < end) out.setSpan(what, start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE) }
+        for (l in n.looks) {
+            l.color?.let { span(android.text.style.ForegroundColorSpan(it), l.start, l.end) }
+            l.background?.let { span(android.text.style.BackgroundColorSpan(it), l.start, l.end) }
+            if (l.size >= 0) span(android.text.style.AbsoluteSizeSpan(l.size.roundToInt()), l.start, l.end)
+            if (l.weight >= 0 || l.italic >= 0) span(android.text.style.StyleSpan((if (l.weight >= 600) android.graphics.Typeface.BOLD else 0) or (if (l.italic == 1) android.graphics.Typeface.ITALIC else 0)), l.start, l.end)
+            if (l.decoration and 1 != 0) span(android.text.style.UnderlineSpan(), l.start, l.end)
+            if (l.decoration and 2 != 0) span(android.text.style.StrikethroughSpan(), l.start, l.end)
+            l.family?.let { span(android.text.style.TypefaceSpan(it), l.start, l.end) }
+            l.locale?.let { span(android.text.style.LocaleSpan(java.util.Locale.forLanguageTag(it)), l.start, l.end) }
         }
-        return out
+        n.links.forEachIndexed { i, l ->
+            span(l.url?.let { URLSpan(it) } ?: object : ClickableSpan() {
+                override fun onClick(widget: View) { view.mine { Bridge.semanticsAction(n.id, 2000 + i, 0f, 0f, null) } }
+            }, l.start, l.end)
+        }
+        return trim(out)
     }
+    /** trimToSize: a longer text would not pass the binder. */
+    private fun trim(text: CharSequence): CharSequence {
+        if (text.length <= ParcelSafeTextLength) return text
+        var size = ParcelSafeTextLength
+        if (Character.isHighSurrogate(text[size - 1]) && Character.isLowSurrogate(text[size])) size--
+        return text.subSequence(0, size)
+    }
+    private fun hasRenderingInfo(info: AccessibilityNodeInfo, n: Node) =
+        !info.text.isNullOrEmpty() || n.editableText != null || n.hasTextLayout || n.backgroundColor != null
     /** A native view's holder is a child of the node before it in the tree (AndroidComposeView.addAndroidView). */
     fun describeHolder(holder: View, info: AccessibilityNodeInfo) {
         update()
@@ -533,18 +618,33 @@ internal class AndroidComposeViewAccessibilityDelegateCompat(private val view: C
 
     override fun addExtraDataToAccessibilityNodeInfo(virtualViewId: Int, info: AccessibilityNodeInfo, key: String, arguments: Bundle?) {
         val n = current[virtualViewId]?.first ?: return
+        when (key) {
+            ExtraDataTraversalBeforeKey -> { before[virtualViewId]?.let { info.extras.putInt(key, it) }; return }
+            ExtraDataTraversalAfterKey -> { after[virtualViewId]?.let { info.extras.putInt(key, it) }; return }
+            ExtraDataIdKey -> { info.extras.putInt(key, n.id); return }
+            ExtraDataTestTagKey -> { n.testTag?.let { info.extras.putCharSequence(key, it) }; return }
+        }
+        if (Build.VERSION.SDK_INT >= 37 && key == AccessibilityNodeInfo.EXTRA_DATA_RENDERING_INFO_KEY) {
+            val b = AccessibilityNodeInfo.ExtraRenderingInfo.Builder()
+            n.textColor?.let { b.setTextColor(it) }; n.linkColor?.let { b.setLinkTextColor(it) }; n.backgroundColor?.let { b.setBackgroundColor(it) }
+            info.extraRenderingInfo = b.build()
+            return
+        }
+        n.extras.firstOrNull { it.key == key }?.let { e ->
+            when (e.kind) { 1 -> info.extras.putInt(key, e.value.toInt()); 2 -> info.extras.putFloat(key, e.value.toFloat()); 3 -> info.extras.putBoolean(key, e.value == "true"); else -> info.extras.putString(key, e.value) }
+            return
+        }
         if (key != AccessibilityNodeInfo.EXTRA_DATA_TEXT_CHARACTER_LOCATION_KEY || arguments == null) return
         val start = arguments.getInt(AccessibilityNodeInfo.EXTRA_DATA_TEXT_CHARACTER_LOCATION_ARG_START_INDEX, -1)
         val length = arguments.getInt(AccessibilityNodeInfo.EXTRA_DATA_TEXT_CHARACTER_LOCATION_ARG_LENGTH, -1)
         val l = Bridge.layouts[n.layout] ?: return; val size = n.iterableText?.length ?: return
         if (length <= 0 || start < 0 || start >= size) return
-        view.getLocationOnScreen(at)
         info.extras.putParcelableArray(key, Array<Parcelable?>(length) { k ->
             val o = start + k
             if (o >= l.text.length) null else {
                 val line = l.getLineForOffset(o); val a = l.getPrimaryHorizontal(o); val b = if (o + 1 < l.getLineEnd(line)) l.getPrimaryHorizontal(o + 1) else l.getLineRight(line)
-                val r = RectF(min(a, b), l.getLineTop(line).toFloat(), max(a, b), l.getLineBottom(line).toFloat()).apply { offset(n.whole.left.toFloat(), n.whole.top.toFloat()) }
-                if (!r.intersect(RectF(n.visible))) null else r.apply { offset(at[0].toFloat(), at[1].toFloat()) }
+                val r = RectF(min(a, b), l.getLineTop(line).toFloat(), max(a, b), l.getLineBottom(line).toFloat()).apply { offset(n.textX.toFloat(), n.textY.toFloat()) }
+                if (!r.intersect(RectF(n.visible))) null else toScreen(r)
             }
         })
     }
@@ -559,6 +659,7 @@ internal class AndroidComposeViewAccessibilityDelegateCompat(private val view: C
     }
 
     override fun performAction(virtualViewId: Int, action: Int, arguments: Bundle?): Boolean {
+        if (current[virtualViewId]?.first?.sensitiveData == true && !isRequestFromTool) return false
         update()
         val n = current[virtualViewId]?.first ?: return false
         fun run(bit: Int, x: Float = 0f, y: Float = 0f, text: String? = null) = n.has(bit) && view.mine { Bridge.semanticsAction(n.id, bit, x, y, text) }
@@ -621,7 +722,7 @@ internal class AndroidComposeViewAccessibilityDelegateCompat(private val view: C
             var d = if (n.viewport >= 0) n.viewport else n.whole.width().toFloat()
             if (left || backward) d = -d
             if (x.reverseScrolling) d = -d
-            if (view.layoutDirection == View.LAYOUT_DIRECTION_RTL && (left || right)) d = -d
+            if (n.rtl && (left || right)) d = -d
             if (x.canScroll(d)) return if (n.has(PageLeft) || n.has(PageRight)) run(n, if (d > 0) PageRight else PageLeft)
                 else view.mine { Bridge.semanticsAction(n.id, ScrollBy, d, 0f, null) }
         }
@@ -650,7 +751,7 @@ internal class AndroidComposeViewAccessibilityDelegateCompat(private val view: C
                 val dy = delta(n.whole.top - movedY - p.whole.top, n.whole.bottom - movedY - p.whole.bottom)
                 var x = dx; var y = dy
                 if (p.horizontal?.reverseScrolling == true) x = -x
-                if (view.layoutDirection == View.LAYOUT_DIRECTION_RTL) x = -x
+                if (p.rtl) x = -x
                 if (p.vertical?.reverseScrolling == true) y = -y
                 if (x != 0 || y != 0) done = view.mine { Bridge.semanticsAction(p.id, ScrollBy, x.toFloat(), y.toFloat(), null) } || done
                 movedX += dx; movedY += dy

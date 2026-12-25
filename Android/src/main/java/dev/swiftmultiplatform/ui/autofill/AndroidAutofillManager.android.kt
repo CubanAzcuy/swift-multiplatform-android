@@ -26,6 +26,15 @@ import android.view.autofill.AutofillValue
 import dev.swiftmultiplatform.Bridge
 import dev.swiftmultiplatform.ComposeView
 
+/** AutofillUtils.android.kt. */
+private const val MAX_AUTOFILL_TEXT_LENGTH = 5000
+internal fun trimToSafeLength(text: CharSequence): CharSequence {
+    var size = MAX_AUTOFILL_TEXT_LENGTH
+    if (text.length <= size) return text
+    if (Character.isHighSurrogate(text[size - 1]) && Character.isLowSurrogate(text[size])) size--
+    return text.take(size)
+}
+
 /** Same number as SemanticsBit.fillData in Swift. */
 private const val FillData = 262144
 
@@ -41,7 +50,7 @@ internal class AndroidAutofillManager(private val view: ComposeView) {
         when (what) {
             10 -> m.notifyViewEntered(view, id, bounds())
             11 -> m.notifyViewExited(view, id)
-            12 -> Bridge.autofillText()?.let { m.notifyValueChanged(view, id, AutofillValue.forText(it)) }
+            12 -> Bridge.autofillText()?.let { m.notifyValueChanged(view, id, AutofillValue.forText(trimToSafeLength(it))) }
             13 -> m.requestAutofill(view, id, bounds())
             14 -> m.commit()
             15 -> m.cancel()
