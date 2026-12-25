@@ -174,14 +174,19 @@ internal class AndroidComposeViewAccessibilityDelegateCompat(private val view: C
     /** A real service is on. UiAutomation doesn't count: it isn't in the list. Looking at the tree works without this. */
     val isEnabled get() = forceServicesForTesting || manager.isEnabled && enabledServices.isNotEmpty()
     var forceServicesForTesting = false
-    private val stateListener = AccessibilityManager.AccessibilityStateChangeListener { services = null; if (it) view.invalidate() }
-    private val touchListener = AccessibilityManager.TouchExplorationStateChangeListener { services = null }
+    private val stateListener = AccessibilityManager.AccessibilityStateChangeListener { services = null; view.accessibilityChanged(); if (it) view.invalidate() }
+    private val touchListener = AccessibilityManager.TouchExplorationStateChangeListener { services = null; view.accessibilityChanged() }
+    /** Android 13 also says when one service takes another's place; the object is made only there. */
+    private val servicesListener: Any? = if (android.os.Build.VERSION.SDK_INT >= 33) AccessibilityManager.AccessibilityServicesStateChangeListener { services = null; view.accessibilityChanged() } else null
     init {
         view.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
-            override fun onViewAttachedToWindow(v: View) { services = null; manager.addAccessibilityStateChangeListener(stateListener); manager.addTouchExplorationStateChangeListener(touchListener) }
+            override fun onViewAttachedToWindow(v: View) { services = null; manager.addAccessibilityStateChangeListener(stateListener); manager.addTouchExplorationStateChangeListener(touchListener)
+                if (android.os.Build.VERSION.SDK_INT >= 33) manager.addAccessibilityServicesStateChangeListener(servicesListener as AccessibilityManager.AccessibilityServicesStateChangeListener)
+            }
             override fun onViewDetachedFromWindow(v: View) {
                 view.removeCallbacks(checker); checking = false
                 manager.removeAccessibilityStateChangeListener(stateListener); manager.removeTouchExplorationStateChangeListener(touchListener)
+                if (android.os.Build.VERSION.SDK_INT >= 33) manager.removeAccessibilityServicesStateChangeListener(servicesListener as AccessibilityManager.AccessibilityServicesStateChangeListener)
             }
         })
     }
