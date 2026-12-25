@@ -108,14 +108,14 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
     private val localDrag = Any()
     private var dropping: android.view.DragEvent? = null
     internal fun startDrag(shadow: Bitmap, clip: String, flags: Int): Boolean {
-        val data = ClipDatas.decode(clip) ?: return false
+        val data = dev.swiftmultiplatform.ui.platform.ClipDatas.decode(clip) ?: return false
         return startDragAndDrop(data, dev.swiftmultiplatform.ui.draganddrop.ComposeDragShadowBuilder(shadow), localDrag, flags)
     }
     internal fun requestDragPermission() { dropping?.let { activity?.requestDragAndDropPermissions(it) } }
     override fun onDragEvent(e: android.view.DragEvent): Boolean {
         if (!started) return false
         dropping = e.takeIf { it.action == android.view.DragEvent.ACTION_DROP }
-        val clip = e.clipDescription?.let { ClipDatas.encode(it, dropping?.clipData) }
+        val clip = e.clipDescription?.let { dev.swiftmultiplatform.ui.platform.ClipDatas.encode(it, dropping?.clipData) }
         return mine { Bridge.drag(e.action, e.x, e.y, clip, e.localState != null) }.also { dropping = null }
     }
 

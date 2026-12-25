@@ -159,7 +159,8 @@ object Bridge {
     @JvmStatic fun clip(set: String?): String? =
         host?.context?.getSystemService(android.content.ClipboardManager::class.java)?.let { dev.swiftmultiplatform.ui.platform.ClipDatas.clipboard(it, set) }
     /** Swift starts a drag, with the picture [shadow] under the finger. */
-    @JvmStatic fun startDrag(shadow: Int, clip: String, flags: Int): Boolean = host?.startDrag(AndroidImageBitmaps[shadow] ?: return false, clip, flags) ?: false
+    @JvmStatic fun startDrag(shadow: Int, clip: String, flags: Int): Boolean =
+        AndroidImageBitmaps[shadow]?.let { host?.startDrag(it, clip, flags) } ?: false
     /** For the files of another app in the drop that is being handled. */
     @JvmStatic fun requestDragPermission() { host?.requestDragPermission() }
     /** A DragEvent of the view: its action, where, and the clip, which has items only when they are dropped. */
