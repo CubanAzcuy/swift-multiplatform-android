@@ -211,7 +211,14 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
     private fun touchSettings(): IntArray {
         val v = android.view.ViewConfiguration.get(context); val pen = Build.VERSION.SDK_INT >= 34
         return intArrayOf(android.view.ViewConfiguration.getLongPressTimeout(), android.view.ViewConfiguration.getDoubleTapTimeout(), v.scaledTouchSlop,
-            v.scaledMaximumFlingVelocity, v.scaledMinimumFlingVelocity, if (pen) v.scaledHandwritingSlop else -1, if (pen) v.scaledHandwritingGestureLineMargin else -1)
+            v.scaledMaximumFlingVelocity, v.scaledMinimumFlingVelocity, if (pen) v.scaledHandwritingSlop else -1, if (pen) v.scaledHandwritingGestureLineMargin else -1,
+            fontWeightAdjustment())
+    }
+    /** AndroidFontResolveInterceptor's getFontWeightAdjustment: 0 before Android 12 or when not set. */
+    private fun fontWeightAdjustment(): Int {
+        if (Build.VERSION.SDK_INT < 31) return 0
+        val a = resources.configuration.fontWeightAdjustment
+        return if (a == android.content.res.Configuration.FONT_WEIGHT_ADJUSTMENT_UNDEFINED) 0 else a
     }
     private var docked = false
     private val folds = dev.swiftmultiplatform.window.FoldingFeatures(this) { sendWindow() }
