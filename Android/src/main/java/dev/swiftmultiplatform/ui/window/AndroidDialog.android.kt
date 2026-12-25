@@ -71,13 +71,12 @@ internal class DialogLayout(host: ComposeView, entry: WindowEntry) : PopupLayout
         w.attributes = p
         w.setLayout(WindowParams.MATCH_PARENT, WindowParams.MATCH_PARENT)
         layoutDirection = host.layoutDirection
-        if (!made) {
-            made = true
-            dialog.show()
-            // A dialog's window asks for light icons in the system bars.
-            if (Build.VERSION.SDK_INT >= 30) w.insetsController?.setSystemBarsAppearance(0,
-                WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS)
-        }
+        if (!made) { made = true; dialog.show() }
+        // A dialog's window asks for light icons in the system bars; an edge to edge one (a bottom sheet) says which it wants.
+        if (Build.VERSION.SDK_INT >= 30) w.insetsController?.setSystemBarsAppearance(
+            (if (entry.flags and WindowEntry.DARK_STATUS_ICONS != 0) WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS else 0) or
+                (if (entry.flags and WindowEntry.DARK_NAVIGATION_ICONS != 0) WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS else 0),
+            WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS)
         requestLayout()
     }
     override val isShowing get() = made

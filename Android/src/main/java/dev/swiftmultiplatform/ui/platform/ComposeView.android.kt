@@ -172,13 +172,11 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
     // Drag and drop: AndroidDragAndDropManager.android.swift.
     private val localDrag = Any()
     private var dropping: android.view.DragEvent? = null
-    /** Popups and dialogs in windows of their own, while the view does not fill its activity's window. */
+    /** Popups and dialogs, each in a window of its own, as Compose's. */
     private val windows = PopupLayouts(this)
-    /** Whether they get such windows. */
-    private var inWindows = false
     /** The semantics nodes of what has windows of its own. */
     internal val windowNodes: List<Int> get() = windows.semantics
-    private val area = IntArray(4)
+    private val area = IntArray(10)
     internal fun startDrag(shadow: Bitmap, clip: String, flags: Int): Boolean {
         val data = dev.swiftmultiplatform.ui.platform.ClipDatas.decode(clip) ?: return false
         return startDragAndDrop(data, dev.swiftmultiplatform.ui.draganddrop.ComposeDragShadowBuilder(shadow), localDrag, flags)
@@ -661,8 +659,6 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
     /** The popup's or dialog's window that the last finger came down on; null for the view itself. */
     internal var touchedWindow: dev.swiftmultiplatform.ui.window.PopupLayout? = null
     internal fun windowToken(layer: Int, token: android.os.IBinder) { windows.tokens[layer] = token }
-    /** Some popup or dialog needs a window of its own, though this view fills the activity's. */
-    private var ownWindows = false
     /** What content capture hears of from the popups' and dialogs' windows. */
     internal fun windowCaptureNodes() = windows.all().flatMap { it.accessibility.captureNodes() }
     /** Where [inputView]'s corner is, in the ComposeView's pixels. */
@@ -675,18 +671,31 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
         imm.restartInput(w)
         if (wantsKeyboard) w.post { imm.showSoftInput(w, 0) }
     }
-    /** Tells Swift where popups and dialogs go: inside the view while it fills its activity's window, else in windows. */
+    /**
+     * Tells Swift where the windows of popups and dialogs go, in pixels from this view's corner: the origin of the window a
+     * popup is attached to and the size a dialog can cover, what PopupLayout tells a position provider the window's size is
+     * (the visible display frame), and where the window manager lets a popup's window be (outside the system bars).
+     */
     private fun updateArea() {
-        if (!started) return
-        val decor = activity?.window?.decorView ?: return
-        if (width <= 0 || height <= 0 || !decor.isAttachedToWindow) return
+        if (!started || !isAttachedToWindow || width <= 0 || height <= 0) return
+        val root = rootView
         val at = IntArray(2); getLocationOnScreen(at)
-        val d = IntArray(2); decor.getLocationOnScreen(d)
-        val fills = !ownWindows && rootView === decor && at[0] == d[0] && at[1] == d[1] && width == decor.width && height == decor.height
-        val now = if (fills) intArrayOf(0, 0, 0, 0) else intArrayOf(d[0] - at[0], d[1] - at[1], decor.width, decor.height)
+        val r = IntArray(2); root.getLocationOnScreen(r)
+        val visible = Rect(); getWindowVisibleDisplayFrame(visible)
+        val screen = Rect(); val bounds = Rect()
+        if (Build.VERSION.SDK_INT >= 30) {
+            val m = context.getSystemService(android.view.WindowManager::class.java).currentWindowMetrics
+            screen.set(m.bounds); bounds.set(m.bounds)
+            val bars = m.windowInsets.getInsets(android.view.WindowInsets.Type.systemBars())
+            bounds.set(bounds.left + bars.left, bounds.top + bars.top, bounds.right - bars.right, bounds.bottom - bars.bottom)
+        } else {
+            screen.set(r[0], r[1], r[0] + root.width, r[1] + root.height); bounds.set(visible)
+        }
+        val now = intArrayOf(r[0] - at[0], r[1] - at[1], screen.width(), screen.height(), visible.width(), visible.height(),
+            bounds.left - at[0], bounds.top - at[1], bounds.right - at[0], bounds.bottom - at[1])
         if (now.contentEquals(area)) return
-        now.copyInto(area); inWindows = !fills
-        mine { Bridge.overlayArea(now[0], now[1], now[2], now[3]) }
+        now.copyInto(area)
+        mine { Bridge.overlayArea(now[0], now[1], now[2], now[3], now[4], now[5], now[6], now[7], now[8], now[9]) }
     }
 
     /** Android throws away every RenderNode's drawing while the window is hidden, and Swift has nothing new to send on return. */
@@ -1260,7 +1269,7 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
     private fun end() {
         if (!started) return
         contentCapture?.setStarted(false)
-        windows.dismissAll(); area.fill(0); inWindows = false
+        windows.dismissAll(); area.fill(0)
         mine { savedState = Bridge.save(); started = false; wraps = false; Bridge.stop() }
         treeState.dispose()
         Bridge.stopped(this)
@@ -1323,10 +1332,8 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
             24 -> if (Build.VERSION.SDK_INT >= 33) preferKeepClearRects = preferKeepClearRects - Rect(a, b, c, d)
             29 -> requestLayout()
             30 -> if (!hasFocus()) takeFocus()
-            63 -> { ownWindows = a != 0; updateArea() }
             // SecureFlagPolicy.swift. A window that the app made secure itself stays so.
-            // A popup or dialog with a window of its own is secured there, not the whole activity.
-            25 -> if (!inWindows || a == 0) activity?.window?.let { w ->
+            25 -> activity?.window?.let { w ->
                 val flag = android.view.WindowManager.LayoutParams.FLAG_SECURE
                 if (a != 0) { if (w.attributes.flags and flag == 0) { w.addFlags(flag); madeSecure = true } }
                 else if (madeSecure) { w.clearFlags(flag); madeSecure = false }

@@ -55,6 +55,7 @@ internal data class WindowEntry(val layer: Int, val semantics: Int, val dialog: 
         const val SIZE = 11
         const val FOCUSABLE = 1; const val NOT_TOUCH_MODAL = 2; const val SECURE_ON = 4; const val SECURE_OFF = 8
         const val EXCLUDE_GESTURES = 16; const val NO_LIMITS = 32; const val LEAVING = 64
+        const val DARK_STATUS_ICONS = 128; const val DARK_NAVIGATION_ICONS = 256
         fun read(w: IntArray, at: Int) = WindowEntry(w[at], w[at + 1], w[at + 2] != 0, w[at + 3], w[at + 4], w[at + 5], w[at + 6], w[at + 7], w[at + 8], Float.fromBits(w[at + 9]), w[at + 10])
     }
 }
@@ -236,7 +237,9 @@ internal class PopupLayouts(private val host: ComposeView) {
                 if (host.touchedWindow === w) host.touchedWindow = null
                 tokens.remove(layer); host.takeBackViews(w); w.dismiss()
             }
-            var token = host.applicationWindowToken
+            // PopupLayout's resolveWindowToken: the token of a sub window the view is in, else the application window's.
+            val root = host.rootView.layoutParams as? WindowParams
+            var token = root?.takeIf { it.type in WindowParams.FIRST_SUB_WINDOW..WindowParams.LAST_SUB_WINDOW }?.token ?: host.applicationWindowToken
             for (e in entries) {
                 val old = windows[e.layer]
                 val w = old ?: (if (e.dialog) DialogLayout(host, e) else PopupLayout(host, e)).also { windows[e.layer] = it }
