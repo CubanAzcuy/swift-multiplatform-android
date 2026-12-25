@@ -96,6 +96,10 @@ object Bridge {
     @JvmStatic external fun insets()
     fun writeWords(v: IntArray) { for (i in v.indices) words.put(i, v[i]) }
     @JvmStatic external fun lifecycle(to: Int)
+    /** onTrimMemory: Swift drops what it can read again. */
+    @JvmStatic external fun trimMemory()
+    /** Where the view is in its window and on the screen, and the window's size, in pixels. */
+    @JvmStatic external fun positionChanged(windowX: Int, windowY: Int, screenX: Int, screenY: Int, windowWidth: Int, windowHeight: Int)
     @JvmStatic fun recommendedTimeout(ms: Int, flags: Int) = host?.accessibility?.manager?.getRecommendedTimeoutMillis(ms, flags) ?: ms
     @JvmStatic external fun canGoBack(): Boolean
     @JvmStatic external fun goBack(): Boolean
@@ -129,6 +133,16 @@ object Bridge {
     }
     @JvmStatic external fun stat(i: Int): Int
     @JvmStatic external fun semantics(buffer: ByteBuffer): Int
+    @JvmStatic external fun semanticsOutline(id: Int): FloatArray?
+    // Long screenshots (ComposeScrollCaptureCallback).
+    @JvmStatic external fun scrollCaptureTarget(): IntArray?
+    @JvmStatic external fun scrollCaptureSession(active: Boolean)
+    @JvmStatic external fun scrollCaptureBy(delta: Float)
+    @JvmStatic external fun scrollCaptureConsumed(): Float
+    /** Swift's ContentCaptureManager.isEnabled. */
+    @JvmStatic external fun contentCaptureEnabled(): Boolean
+    /** The node's credentialRequest: the request and its OutcomeReceiver. */
+    @JvmStatic external fun credentialRequest(id: Int): Array<Any>?
     @JvmStatic external fun semanticsAction(id: Int, action: Int, x: Float, y: Float, text: String?): Boolean
     @JvmStatic external fun clearFocus()
     /** A mouse's wheel (0, with the turn and Android's pixels per notch) or where it hovers (1, and 2 when it leaves). */
