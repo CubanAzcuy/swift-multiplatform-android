@@ -599,6 +599,13 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
     internal fun accessibilityOf(holder: ViewHolder) = (holder.parent?.parent as? PopupLayout)?.accessibility ?: accessibility
     /** What the input method talks to: the window that has the focus. */
     internal val inputView: View get() = windows.focused ?: this
+    /** The popup's or dialog's window that the last finger came down on; null for the view itself. */
+    internal var touchedWindow: dev.swiftmultiplatform.ui.window.PopupLayout? = null
+    internal fun windowToken(layer: Int, token: android.os.IBinder) { windows.tokens[layer] = token }
+    /** Some popup or dialog needs a window of its own, though this view fills the activity's. */
+    private var ownWindows = false
+    /** What content capture hears of from the popups' and dialogs' windows. */
+    internal fun windowCaptureNodes() = windows.all().flatMap { it.accessibility.captureNodes() }
     /** Where [inputView]'s corner is, in the ComposeView's pixels. */
     internal val inputOrigin: Pair<Int, Int> get() = windows.focused?.let { it.entry.x to it.entry.y } ?: (0 to 0)
     /** Set while Swift wants the software keyboard. */
@@ -616,7 +623,7 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
         if (width <= 0 || height <= 0 || !decor.isAttachedToWindow) return
         val at = IntArray(2); getLocationOnScreen(at)
         val d = IntArray(2); decor.getLocationOnScreen(d)
-        val fills = rootView === decor && at[0] == d[0] && at[1] == d[1] && width == decor.width && height == decor.height
+        val fills = !ownWindows && rootView === decor && at[0] == d[0] && at[1] == d[1] && width == decor.width && height == decor.height
         val now = if (fills) intArrayOf(0, 0, 0, 0) else intArrayOf(d[0] - at[0], d[1] - at[1], decor.width, decor.height)
         if (now.contentEquals(area)) return
         now.copyInto(area); inWindows = !fills
@@ -1211,6 +1218,7 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
             24 -> if (Build.VERSION.SDK_INT >= 33) preferKeepClearRects = preferKeepClearRects - Rect(a, b, c, d)
             29 -> requestLayout()
             30 -> if (!hasFocus()) takeFocus()
+            63 -> { ownWindows = a != 0; updateArea() }
             // SecureFlagPolicy.swift. A window that the app made secure itself stays so.
             // A popup or dialog with a window of its own is secured there, not the whole activity.
             25 -> if (!inWindows || a == 0) activity?.window?.let { w ->
@@ -1251,6 +1259,11 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
     private var downX = Float.NaN; private var downY = Float.NaN
     override fun canScrollHorizontally(direction: Int) = !downX.isNaN() && mine { accessibility.canScroll(false, direction, downX, downY) }
     override fun canScrollVertically(direction: Int) = !downX.isNaN() && mine { accessibility.canScroll(true, direction, downX, downY) }
+    // A window's finger goes to onTouchEvent directly; the view's own comes this way.
+    override fun dispatchTouchEvent(e: MotionEvent): Boolean {
+        if (e.actionMasked == MotionEvent.ACTION_DOWN) touchedWindow = null
+        return super.dispatchTouchEvent(e)
+    }
     override fun onTouchEvent(e: MotionEvent): Boolean {
         if (e.actionMasked == MotionEvent.ACTION_DOWN) { downX = e.x; downY = e.y }
         hoverExit?.let { if (e.actionMasked != MotionEvent.ACTION_DOWN || e.getToolType(0) == MotionEvent.TOOL_TYPE_FINGER) sendHoverExit() else { removeCallbacks(it); hoverExit = null } }

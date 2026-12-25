@@ -46,7 +46,9 @@ internal class AndroidAutofillManager(private val view: ComposeView) {
     fun call(what: Int, id: Int, b: Int, c: Int, d: Int) {
         val m = manager ?: return
         if (!m.isEnabled) return
-        fun bounds(): Rect { view.getLocationOnScreen(at); return Rect(at[0] + b, at[1] + c, at[0] + b + (d ushr 16), at[1] + c + (d and 0xffff)) }
+        fun bounds(): Rect { this.view.getLocationOnScreen(at); return Rect(at[0] + b, at[1] + c, at[0] + b + (d ushr 16), at[1] + c + (d and 0xffff)) }
+        // The window of the focused field: a popup's or dialog's own, or the view.
+        val view = view.inputView
         when (what) {
             10 -> m.notifyViewEntered(view, id, bounds())
             11 -> m.notifyViewExited(view, id)

@@ -72,6 +72,7 @@ internal open class PopupLayout(val host: ComposeView, var entry: WindowEntry) :
         setWillNotDraw(false); clipChildren = false; addView(natives)
         isFocusable = true; isFocusableInTouchMode = true; defaultFocusHighlightEnabled = false
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_YES
+        importantForAutofill = IMPORTANT_FOR_AUTOFILL_YES
         host.findViewTreeLifecycleOwner()?.let { setViewTreeLifecycleOwner(it) }
         host.findViewTreeViewModelStoreOwner()?.let { setViewTreeViewModelStoreOwner(it) }
         host.findViewTreeSavedStateRegistryOwner()?.let { setViewTreeSavedStateRegistryOwner(it) }
@@ -150,6 +151,7 @@ internal open class PopupLayout(val host: ComposeView, var entry: WindowEntry) :
             if (!host.isOnContent(e.rawX, e.rawY)) host.mine { Bridge.touchedBeyondWindows() }
             return true
         }
+        if (e.actionMasked == MotionEvent.ACTION_DOWN) host.touchedWindow = this
         moved(e) { host.onTouchEvent(it) }
         return true
     }
@@ -161,6 +163,9 @@ internal open class PopupLayout(val host: ComposeView, var entry: WindowEntry) :
         if (e.action == android.view.DragEvent.ACTION_DRAG_STARTED || e.action == android.view.DragEvent.ACTION_DRAG_ENDED) true
         else host.drag(e, entry.x.toFloat(), entry.y.toFloat())
     override fun getAccessibilityNodeProvider(): android.view.accessibility.AccessibilityNodeProvider = accessibility
+    // Autofill: the fields of this window are asked of it.
+    override fun onProvideAutofillVirtualStructure(structure: android.view.ViewStructure, flags: Int) = accessibility.populateViewStructure(structure)
+    override fun autofill(values: android.util.SparseArray<android.view.autofill.AutofillValue>) = host.autofill(values)
 
     override fun dispatchKeyEventPreIme(e: KeyEvent): Boolean = isFocused && host.keyBeforeKeyboard(e) || super.dispatchKeyEventPreIme(e)
     override fun dispatchKeyEvent(e: KeyEvent): Boolean {
@@ -202,6 +207,8 @@ internal class PopupLayouts(private val host: ComposeView) {
     private var applying = false
     private val apply = Runnable { apply() }
     val isEmpty get() = windows.isEmpty()
+    /** PopupProperties.windowToken and DialogProperties.windowToken, by layer. */
+    val tokens = HashMap<Int, android.os.IBinder>()
     fun has(layer: Int) = entries.any { it.layer == layer }
     /** The semantics nodes that are told of by their windows. */
     val semantics: List<Int> get() = entries.map { it.semantics }
@@ -226,7 +233,8 @@ internal class PopupLayouts(private val host: ComposeView) {
             for (layer in windows.keys.toList().asReversed()) if (layer !in kept) {
                 val w = windows.remove(layer)!!
                 if (w is DialogLayout) dialogGone = true
-                host.takeBackViews(w); w.dismiss()
+                if (host.touchedWindow === w) host.touchedWindow = null
+                tokens.remove(layer); host.takeBackViews(w); w.dismiss()
             }
             var token = host.applicationWindowToken
             for (e in entries) {
@@ -235,7 +243,7 @@ internal class PopupLayouts(private val host: ComposeView) {
                 val changed = old != null && old.entry != e
                 w.entry = e; w.accessibility.top = e.semantics
                 // A popup over a dialog is attached to the dialog's window, or it would be under it.
-                if (old == null || changed || moved || !w.isShowing) w.show(token)
+                if (old == null || changed || moved || !w.isShowing) w.show(tokens[e.layer] ?: token)
                 if (w is DialogLayout && !e.leaving) token = w.windowToken
                 w.placeNatives()
             }

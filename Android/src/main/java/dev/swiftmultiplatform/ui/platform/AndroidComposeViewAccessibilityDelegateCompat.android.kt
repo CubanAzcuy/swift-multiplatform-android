@@ -359,7 +359,10 @@ internal class AndroidComposeViewAccessibilityDelegateCompat(private val view: C
     fun populateViewStructure(root: android.view.ViewStructure) {
         stale = true; update()
         val tree = this.root ?: return
-        val rootId = view.autofillId
+        // A popup's or dialog's window: its own id, and places seen from its corner.
+        val window = owner as? dev.swiftmultiplatform.ui.window.PopupLayout
+        val dx = window?.entry?.x ?: 0; val dy = window?.entry?.y ?: 0
+        val rootId = owner.autofillId
         fun text(n: Node, out: StringBuilder) { n.text?.let { out.append(it).append('\n') }; n.children.forEach { if (!it.isFake && !it.merging) text(it, out) } }
         fun fill(s: android.view.ViewStructure, n: Node) {
             val id = virtualId(n)
@@ -383,7 +386,7 @@ internal class AndroidComposeViewAccessibilityDelegateCompat(private val view: C
             }) }
             val hints = n.contentHints?.split('\n')
             hints?.let { s.setAutofillHints(it.toTypedArray()) }
-            s.setDimens(n.whole.left, n.whole.top, 0, 0, n.whole.width(), n.whole.height())
+            s.setDimens(n.whole.left - dx, n.whole.top - dy, 0, 0, n.whole.width(), n.whole.height())
             if (n.selected >= 0) s.setSelected(n.selected == 1)
             if (n.toggle >= 0) { s.setCheckable(true); s.setChecked(n.toggle == 1) }
             else if (n.selected >= 0 && n.role != Role.Tab) { s.setCheckable(true); s.setChecked(n.selected == 1) }

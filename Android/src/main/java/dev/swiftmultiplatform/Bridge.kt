@@ -117,6 +117,7 @@ object Bridge {
     @JvmStatic external fun touchedBeyondWindows()
     @JvmStatic external fun showLayoutBounds(on: Boolean)
     @JvmStatic fun view(number: Int): Any? = views[number]
+    @JvmStatic fun windowToken(number: Int, layer: Int, token: Any?) { (token as? android.os.IBinder)?.let { views[number]?.windowToken(layer, it) } }
     @JvmStatic external fun positionChanged(windowX: Int, windowY: Int, screenX: Int, screenY: Int, windowWidth: Int, windowHeight: Int, a: Float, b: Float, c: Float, d: Float)
     @JvmStatic fun recommendedTimeout(ms: Int, flags: Int) = host?.accessibility?.manager?.getRecommendedTimeoutMillis(ms, flags) ?: ms
     @JvmStatic external fun canGoBack(): Boolean
