@@ -41,11 +41,12 @@ internal class MotionEventAdapter {
     private fun trackpad(e: MotionEvent): Int? {
         if (android.os.Build.VERSION.SDK_INT < 34) return null
         val action = e.actionMasked
-        val swipe = e.classification == CLASSIFICATION_TWO_FINGER_SWIPE || panning
-        val pinch = !swipe && e.classification == CLASSIFICATION_PINCH && (if (action == ACTION_DOWN) hover != null else pinching)
+        // Decided when the gesture begins: a finger that Swift already has goes on as a finger.
+        val swipe = if (action == ACTION_DOWN) e.classification == CLASSIFICATION_TWO_FINGER_SWIPE else panning
+        val pinch = if (action == ACTION_DOWN) e.classification == CLASSIFICATION_PINCH && hover != null else pinching
         if (action == ACTION_DOWN) { panning = false; pinching = false }
         if (!swipe && !pinch) return null
-        if (action == ACTION_DOWN || (!panning && !pinching)) {
+        if (action == ACTION_DOWN) {
             cursorX = if (pinch) hover?.x ?: e.getX(0) else e.getX(0)
             cursorY = if (pinch) hover?.y ?: e.getY(0) else e.getY(0)
         }
