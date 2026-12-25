@@ -30,6 +30,8 @@ import dev.swiftmultiplatform.ComposeView
 /** Holds no text of its own: every question and every edit goes to the field in Swift. */
 class StatelessInputConnection(private val view: ComposeView) : InputConnection {
     private val text get() = Bridge.on(view) { Bridge.imeText() }
+    /** Part of [text]: keyboards ask for a few characters around the cursor at every keystroke, however long the text is. */
+    private fun slice(from: Int, to: Long) = Bridge.on(view) { Bridge.imeSlice(from, minOf(to, Int.MAX_VALUE.toLong()).toInt()) } ?: ""
     private val state get() = Bridge.on(view) { Bridge.imeState() }
     private fun edit(op: Int, a: Int = 0, b: Int = 0, text: String? = null) = Bridge.on(view) { Bridge.imeEdit(op, a, b, text) }
     /** A connection serves one session. Once another has started it answers nothing, as Compose's NullableInputConnectionWrapper. */
@@ -65,11 +67,11 @@ class StatelessInputConnection(private val view: ComposeView) : InputConnection 
     override fun deleteSurroundingTextInCodePoints(beforeLength: Int, afterLength: Int): Boolean { if (!open) return false; edit(5, beforeLength, afterLength); return true }
     override fun setSelection(start: Int, end: Int): Boolean { if (!open) return false; edit(6, start, end); return true }
     override fun finishComposingText(): Boolean { if (!open) return false; edit(7); return true }
-    override fun sendKeyEvent(event: KeyEvent): Boolean { if (!open) return false; view.context.getSystemService(InputMethodManager::class.java).dispatchKeyEventFromInputMethod(view, event); return true }
+    override fun sendKeyEvent(event: KeyEvent): Boolean { if (!open) return false; view.context.getSystemService(InputMethodManager::class.java).dispatchKeyEventFromInputMethod(view.inputView, event); return true }
 
-    override fun getTextBeforeCursor(maxChars: Int, flags: Int): CharSequence? { if (!open) return null; val s = state; return text.substring(maxOf(0, s.selMin - maxChars), s.selMin) }
-    override fun getTextAfterCursor(maxChars: Int, flags: Int): CharSequence? { if (!open) return null; val s = state; val t = text; return t.substring(s.selMax, minOf(t.length.toLong(), s.selMax.toLong() + maxChars).toInt()) }
-    override fun getSelectedText(flags: Int): CharSequence? { if (!open) return null; val s = state; return if (s.selMin == s.selMax) null else text.substring(s.selMin, s.selMax) }
+    override fun getTextBeforeCursor(maxChars: Int, flags: Int): CharSequence? { if (!open) return null; val s = state; return slice(maxOf(0, s.selMin - maxChars), s.selMin.toLong()) }
+    override fun getTextAfterCursor(maxChars: Int, flags: Int): CharSequence? { if (!open) return null; val s = state; return slice(s.selMax, s.selMax.toLong() + maxChars) }
+    override fun getSelectedText(flags: Int): CharSequence? { if (!open) return null; val s = state; return if (s.selMin == s.selMax) null else slice(s.selMin, s.selMax.toLong()) }
     override fun requestCursorUpdates(cursorUpdateMode: Int): Boolean {
         if (!open) return false
         view.cursorAnchor.requestUpdate(cursorUpdateMode)

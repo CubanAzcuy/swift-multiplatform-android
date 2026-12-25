@@ -176,6 +176,8 @@ object Bridge {
     @JvmStatic external fun contentCaptureEnabled(): Boolean
     /** Changes with every layout, moved layer and change of semantics. */
     @JvmStatic external fun contentVersion(): Int
+    /** Another number after changed semantics. */
+    @JvmStatic external fun semanticsVersion(): Int
     /** The node's credentialRequest: the request and its OutcomeReceiver. */
     @JvmStatic external fun credentialRequest(id: Int): Array<Any>?
     @JvmStatic external fun semanticsAction(id: Int, action: Int, x: Float, y: Float, text: String?): Boolean
@@ -213,6 +215,8 @@ object Bridge {
     @JvmStatic external fun key(code: Int, meta: Int, unicode: Int, down: Boolean): Boolean
     /** The focused field's text as shown, and its selection and options (null when no field is focused). */
     fun imeText() = imeField(0) ?: ""
+    /** [imeText]'s characters from [from] up to [to], clipped to it. */
+    @JvmStatic external fun imeSlice(from: Int, to: Int): String?
     /** The focused field's text itself, for autofill. */
     fun autofillText() = imeField(2)
     /** "min max\ttext" for the floating toolbar: the text as shown, nothing of a password; null without a field. */

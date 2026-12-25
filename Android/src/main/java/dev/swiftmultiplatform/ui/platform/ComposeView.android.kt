@@ -146,6 +146,7 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
     internal val natives = NativeViews(context)
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.DITHER_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val path = Path()
+    private val shrunkOutline = Path(); private val shrinkPaint = Paint().apply { style = Paint.Style.STROKE }; private val layerPaint = Paint()
     private val matrix = Matrix(); private val m9 = FloatArray(9)
     private var wanted = true
     internal var started = false
@@ -432,6 +433,13 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
         return if (a == android.content.res.Configuration.FONT_WEIGHT_ADJUSTMENT_UNDEFINED) 0 else a
     }
     private var docked = false
+    /** Compose's dock receiver: docked or undocked while the app is open. */
+    private val dockEvents = object : android.content.BroadcastReceiver() {
+        override fun onReceive(c: Context, intent: android.content.Intent) {
+            val now = intent.getIntExtra(android.content.Intent.EXTRA_DOCK_STATE, android.content.Intent.EXTRA_DOCK_STATE_UNDOCKED) != android.content.Intent.EXTRA_DOCK_STATE_UNDOCKED
+            if (now != docked) { docked = now; sendWindow() }
+        }
+    }
     private val folds = dev.swiftmultiplatform.window.FoldingFeatures(this) { sendWindow() }
     private val inputManager get() = context.getSystemService(android.hardware.input.InputManager::class.java)
     private val inputDevices = object : android.hardware.input.InputManager.InputDeviceListener {
@@ -754,6 +762,7 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
     override fun onWindowVisibilityChanged(visibility: Int) { super.onWindowVisibilityChanged(visibility); if (visibility == VISIBLE) { returned = true; invalidate() } }
     override fun onAttachedToWindow() {
         docked = dev.swiftmultiplatform.ui.adaptive.isDocked(context)
+        context.registerReceiver(dockEvents, android.content.IntentFilter(android.content.Intent.ACTION_DOCK_EVENT))
         super.onAttachedToWindow(); returned = true; inputManager.registerInputDeviceListener(inputDevices, null); viewTreeObserver.addOnTouchModeChangeListener(touchMode)
         context.contentResolver.registerContentObserver(android.provider.Settings.System.getUriFor(android.provider.Settings.System.TEXT_SHOW_PASSWORD), false, showPassword)
         if (Build.VERSION.SDK_INT >= 37) secrets = android.text.ShowSecretsSetting.registerCallback(context) { sendWindow() }
@@ -933,7 +942,7 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
                 } else if (l.partClip && !(clip == 0f && outsets)) { n.setClipRect(null); l.partClip = false }
                 if (clip == -2f || clip == -3f) {     // a scroll container: room for shadows across the scroll axis
                     val o = Math.round(30 * resources.displayMetrics.density); val ox = if (clip == -2f) o else 0; val oy = o - ox
-                    side.set(ol - ox, ot - oy, ol + ww + ox, ot + hh + oy); n.setClipRect(side)
+                    side.set(ol - ox, ot - oy, ol + ww + ox, ot + hh + oy); n.setClipRect(side); l.partClip = true
                 }
                 val r = f(i + 16); val even = r >= 0 && r == f(i + 17) && r == f(i + 18) && r == f(i + 19)
                 var own: Path? = null
@@ -955,7 +964,7 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
                 if (l.raised != n.elevation > 0) l.parent?.let { if (!it.queued) { it.queued = true; toRecord += it } }
                 i += 22
             }
-            2 -> { val n = w.get(i + 2); val l = layer(w.get(i + 1)); val from = i + 3; l.commands = IntArray(n) { w.get(from + it) }; collect(l); changed(l); if (!l.queued) { l.queued = true; toRecord += l }; anyRecorded = true; i += 3 + n }
+            2 -> { val n = w.get(i + 2); val l = layer(w.get(i + 1)); val from = i + 3; if (l.commands.size != n) l.commands = IntArray(n); for (k in 0 until n) l.commands[k] = w.get(from + k); collect(l); changed(l); if (!l.queued) { l.queued = true; toRecord += l }; anyRecorded = true; i += 3 + n }
             3 -> {
                 holders[w.get(i + 1)]?.let { h ->
                     h.placeAt(f(i + 2).toInt(), f(i + 3).toInt(), f(i + 4).toInt(), f(i + 5).toInt())
@@ -1057,7 +1066,8 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
     }
     private fun imageShader(l: Layer, i: Int): Shader {
         fun tile(t: Int) = when (t) { 1 -> Shader.TileMode.REPEAT; 2 -> Shader.TileMode.MIRROR; 3 -> if (Build.VERSION.SDK_INT >= 31) Shader.TileMode.DECAL else Shader.TileMode.CLAMP; else -> Shader.TileMode.CLAMP }
-        val s = android.graphics.BitmapShader(l.images[c[i + 4]]!!, tile(c[i + 2] and 255), tile(c[i + 2] shr 8))
+        // collect doesn't look into a picture, whose image is then asked for here.
+        val s = android.graphics.BitmapShader(l.images[c[i + 4]] ?: AndroidImageBitmaps[c[i + 4]] ?: error("no image ${c[i + 4]}"), tile(c[i + 2] and 255), tile(c[i + 2] shr 8))
         s.setLocalMatrix(Matrix().apply { setScale(g(i + 7), g(i + 7)); postTranslate(g(i + 5), g(i + 6)) })
         return s
     }
@@ -1214,8 +1224,8 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
                 val even = c[i + 3] != 0; val x = g(i + 5); val y = g(i + 6); i = readPath(i + 7)
                 path.fillType = if (even) Path.FillType.EVEN_ODD else Path.FillType.WINDING
                 if (shrink > 0) {       // InnerShadowPainter's path with its spread taken off
-                    val outline = Path()
-                    Paint().apply { style = Paint.Style.STROKE; strokeWidth = shrink * 2 }.getFillPath(path, outline)
+                    val outline = shrunkOutline.apply { rewind() }
+                    shrinkPaint.apply { strokeWidth = shrink * 2 }.getFillPath(path, outline)
                     path.op(outline, Path.Op.DIFFERENCE)
                 }
                 cv.translate(x, y); cv.drawPath(path, paint); cv.translate(-x, -y); paint.shader = null
@@ -1242,8 +1252,9 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
             }
             19 -> {
                 val alpha = (g(i + 1) * 255).toInt()
+                layerPaint.reset()
                 if (c[i + 2] < 0) cv.saveLayerAlpha(null, alpha)
-                else cv.saveLayer(null, Paint().apply { this.alpha = alpha; blendMode = blendModes[c[i + 2]] })
+                else cv.saveLayer(null, layerPaint.apply { this.alpha = alpha; blendMode = blendModes[c[i + 2]] })          // recorded by value
                 i += 3
             }
             31 -> {      // Canvas.drawVertices: mode, corners, indices, textured, paint alpha, x y, u v, colours, indices
@@ -1256,7 +1267,7 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
                 val indices = ShortArray(m) { c[at + it].toShort() }; at += m
                 val mode = when (c[i + 1]) { 1 -> Canvas.VertexMode.TRIANGLE_STRIP; 2 -> Canvas.VertexMode.TRIANGLE_FAN; else -> Canvas.VertexMode.TRIANGLES }
                 val shader = if (c[i + 4] != 0) paint.shader else null
-                val vertexPaint = Paint().apply { this.shader = shader; alpha = (g(i + 5) * 255).toInt(); blendMode = blend }
+                val vertexPaint = layerPaint.apply { reset(); this.shader = shader; alpha = (g(i + 5) * 255).toInt(); blendMode = blend }
                 cv.drawVertices(mode, n * 2, positions, 0, if (shader != null) textures else null, 0, colors, 0,
                     if (m > 0) indices else null, 0, m, vertexPaint)
                 paint.shader = null
@@ -1314,6 +1325,7 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
         windows.detach(); folds.stop(); textOverlays.hide(); magnifiers.hide(); if (started) mine { Bridge.backCancelled() }; updateBack(false); inputManager.unregisterInputDeviceListener(inputDevices); viewTreeObserver.removeOnTouchModeChangeListener(touchMode)
         context.contentResolver.unregisterContentObserver(showPassword)
         secrets?.run(); secrets = null
+        context.unregisterReceiver(dockEvents)
         treeLifecycle.detach(); context.unregisterComponentCallbacks(trimmed)
         viewTreeObserver.removeOnGlobalLayoutListener(layoutWatch); viewTreeObserver.removeOnScrollChangedListener(scrollWatch)
     }
@@ -1328,6 +1340,9 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
         treeState.dispose()
         Bridge.stopped(this)
         for (k in layers.size() - 1 downTo 0) if (layers.valueAt(k).owner === this) { layers.valueAt(k).node.discardDisplayList(); layers.removeAt(k) }
+        // With the layers gone nothing else would drop these.
+        if (Build.VERSION.SDK_INT >= 31) for (k in 0 until hazes.size()) hazes.valueAt(k).node.discardDisplayList()
+        hazes.clear(); hazeOwners.clear(); viewLayers.clear(); animating.clear()
         roots = IntArray(0); holders.clear(); natives.removeAllViews(); requestLayout()     // text layouts stay: Swift keeps its texts and says when one is free
     }
     internal fun keyBeforeKeyboard(e: KeyEvent): Boolean =
@@ -1336,7 +1351,7 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
     override fun dispatchKeyEventPreIme(e: KeyEvent): Boolean =
         isFocused && keyBeforeKeyboard(e) || super.dispatchKeyEventPreIme(e)
     override fun dispatchKeyEvent(e: KeyEvent): Boolean {
-        if (e.keyCode == KeyEvent.KEYCODE_BACK && e.action == KeyEvent.ACTION_UP && goBack()) return true
+        if (e.keyCode == KeyEvent.KEYCODE_BACK && e.action == KeyEvent.ACTION_UP && !e.isCanceled && goBack()) return true
         return super.dispatchKeyEvent(e)
     }
     override fun onCheckIsTextEditor() = mine { Bridge.hasInput() }

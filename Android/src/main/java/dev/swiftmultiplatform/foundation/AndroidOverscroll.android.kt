@@ -79,6 +79,7 @@ internal class EdgeEffects(private val context: Context) {
     private var height = 0
     private var renderNode: RenderNode? = null
 
+    fun finishAll() { for (s in 0..3) { effects[s]?.finish(); negations[s]?.finish() } }
     fun getOrCreate(side: Int) = effects[side] ?: create(side).also { effects[side] = it }
     private fun create(side: Int) = EdgeEffectCompat.create(context).apply {
         color = this@EdgeEffects.color
@@ -103,7 +104,11 @@ internal class EdgeEffects(private val context: Context) {
     inline fun draw(canvas: Canvas, w: Int, h: Int, content: (Canvas) -> Unit): Boolean {
         updateSize(w, h)
         // A software canvas draws no RenderNode, and no edge effect (Compose's check).
-        if (w == 0 || h == 0 || !canvas.isHardwareAccelerated) { content(canvas); return false }
+        if (w == 0 || h == 0 || !canvas.isHardwareAccelerated) {
+            // Nothing will draw them out, so they end here (finishAll).
+            if (w > 0 && h > 0) finishAll()
+            content(canvas); return false
+        }
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) { content(canvas); return drawGlow(canvas) }
         val node = begin()
         if (node == null) { content(canvas); return false }

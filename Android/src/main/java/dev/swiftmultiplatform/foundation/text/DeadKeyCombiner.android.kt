@@ -22,9 +22,13 @@ import android.view.KeyEvent
 /** Joins a dead key (an accent) with the letter typed after it. */
 internal class DeadKeyCombiner {
     private var deadKeyCode: Int? = null
+    private var field = 0
 
     /** The character the key writes; 0 for none, and for a dead key that waits for its letter. */
     fun consume(event: KeyEvent): Int {
+        // Compose has one in each field's key input: an accent doesn't go with the focus to another field.
+        val now = dev.swiftmultiplatform.Bridge.fieldId()
+        if (now != field) { field = now; deadKeyCode = null }
         val codePoint = event.unicodeChar
         if (codePoint == 0) return 0
         if (codePoint and KeyCharacterMap.COMBINING_ACCENT != 0) {

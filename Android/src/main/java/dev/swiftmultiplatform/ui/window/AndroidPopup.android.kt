@@ -170,7 +170,11 @@ internal open class PopupLayout(val host: ComposeView, var entry: WindowEntry) :
 
     override fun dispatchKeyEventPreIme(e: KeyEvent): Boolean = isFocused && host.keyBeforeKeyboard(e) || super.dispatchKeyEventPreIme(e)
     override fun dispatchKeyEvent(e: KeyEvent): Boolean {
-        if (e.keyCode == KeyEvent.KEYCODE_BACK && e.action == KeyEvent.ACTION_UP && host.goBack()) return true
+        // PopupLayout.dispatchKeyEvent: only an up whose down this window saw, and not a cancelled one.
+        if (e.keyCode == KeyEvent.KEYCODE_BACK) keyDispatcherState?.let { state ->
+            if (e.action == KeyEvent.ACTION_DOWN && e.repeatCount == 0) state.startTracking(e, this)
+            else if (e.action == KeyEvent.ACTION_UP && state.isTracking(e) && !e.isCanceled && host.goBack()) return true
+        }
         return super.dispatchKeyEvent(e)
     }
     override fun onKeyDown(code: Int, e: KeyEvent) = host.onKeyDown(code, e)

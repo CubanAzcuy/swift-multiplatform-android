@@ -44,6 +44,8 @@ internal class IndirectPointers(private val view: View) {
     }
 
     fun dispatch(e: MotionEvent) {
+        // AndroidComposeView.isBadMotionEvent, as for a finger's events.
+        for (i in 0 until e.pointerCount) if (!e.getX(i).isFinite() || !e.getY(i).isFinite()) return
         val eventAxis = primaryAxis(e)
         val w = Bridge.words
         for (i in 0 until e.pointerCount) {

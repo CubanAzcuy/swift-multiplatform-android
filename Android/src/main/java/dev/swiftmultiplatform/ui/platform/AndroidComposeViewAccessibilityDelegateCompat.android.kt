@@ -146,7 +146,7 @@ internal class Node(val id: Int, var parent: Node?) {
         if (editableText != null) s = if (contentDescription.isNullOrEmpty() && editableText.isNullOrEmpty() && !anyText(this)) Strings.empty else null
         return s
     }
-    private fun anyText(n: Node): Boolean = !n.text.isNullOrEmpty() || n.children.any { !it.merging && (!it.contentDescription.isNullOrEmpty() || anyText(it)) }
+    private fun anyText(n: Node): Boolean = !n.text.isNullOrEmpty() || !n.hintText.isNullOrEmpty() || n.children.any { !it.merging && (!it.contentDescription.isNullOrEmpty() || anyText(it)) }
     val isScreenReaderFocusable: Boolean get() = when {
         hidden -> false
         merging -> true
@@ -159,7 +159,8 @@ internal class Node(val id: Int, var parent: Node?) {
     }
     /** Everything that is compared by value when deciding whether something changed. */
     fun rest(): List<Any?> = listOf(merging, clearing, heading, disabled, password, hidden, selectableGroup, role, live, traversalIndex, isTraversalGroup,
-        collection?.toList(), item?.toList(), testTag, text, focused < 0, actions, (0 until labels.size()).map { labels.valueAt(it) }, customActions.toSet(), error == null, stateDescription == null, accessibilityClassName, links)
+        collection?.toList(), item?.toList(), testTag, text, focused < 0, actions, (0 until labels.size()).map { labels.valueAt(it) }, customActions.toSet(), error == null, stateDescription == null, accessibilityClassName, links,
+        hintText, maxTextLength, editable, textEntryKey, sensitive, extras.map { it.key to it.value })
 }
 
 internal fun legacyClassName(r: Role) = when (r) {
@@ -208,12 +209,18 @@ internal class AndroidComposeViewAccessibilityDelegateCompat(private val view: C
     /** Called after every frame. Does nothing but set a flag unless a service is running. */
     fun onFrame() {
         stale = true
-        if (!isEnabled || checking) return
+        if (!isEnabled) return
+        val version = view.mine { Bridge.semanticsVersion() }
+        val changed = version != semanticsSeen; semanticsSeen = version
+        // onSemanticsChange checks on the next turn of the looper, also in place of a check that waits.
+        if (checking && !changed) return
+        if (checking) owner.removeCallbacks(checker)
         checking = true
-        // boundsUpdatesEventLoop: at once after a quiet time, then at most once in the interval.
-        owner.postDelayed(checker, max(0L, lastCheck + SendRecurringAccessibilityEventsIntervalMillis - SystemClock.uptimeMillis()))
+        // boundsUpdatesEventLoop: layout alone is told of at once after a quiet time, then at most once in the interval.
+        owner.postDelayed(checker, if (changed) 0L else max(0L, lastCheck + SendRecurringAccessibilityEventsIntervalMillis - SystemClock.uptimeMillis()))
     }
     private var lastCheck = 0L
+    private var semanticsSeen = 0
     private val checker = Runnable { checking = false; lastCheck = SystemClock.uptimeMillis(); if (isEnabled) checkForSemanticsChanges() }
 
     // region The tree
@@ -225,7 +232,8 @@ internal class AndroidComposeViewAccessibilityDelegateCompat(private val view: C
         root = Parser(w).read(top, if (owner === view) view.windowNodes else emptyList())
         spreadHidden(root!!, false)
         current = uncovered(root!!)
-        setTraversalValues()
+        // Sorted only for a service, as Compose's: a parent view asks canScroll on touch moves.
+        if (isEnabled) setTraversalValues() else { before.clear(); after.clear() }
     }
 
     /** What is under a merging node that is hidden is hidden too (getAllUncoveredSemanticsNodesToIntObjectMap). */
@@ -495,7 +503,9 @@ internal class AndroidComposeViewAccessibilityDelegateCompat(private val view: C
         info.packageName = view.context.packageName
         info.isImportantForAccessibility = n.isImportant
         var order = 0
-        for (c in n.children) if (current.indexOfKey(c.id) >= 0) {
+        // getSortedChildren: a merging traversal group gives them in their own order.
+        val kids = if (n.isTraversalGroup && n.merging && n.children.size > 1) n.children.sortedBy { it.traversalIndex } else n.children
+        for (c in kids) if (current.indexOfKey(c.id) >= 0) {
             val holder = if (c.nativeView >= 0) view.holders[c.nativeView] else null
             if (holder != null) info.addChild(holder) else if (isRequestFromTool || !c.sensitiveData) info.addChild(owner, c.id)
             drawingOrder[c.id] = order++
@@ -697,7 +707,8 @@ internal class AndroidComposeViewAccessibilityDelegateCompat(private val view: C
         info.extras.putParcelableArray(key, Array<Parcelable?>(length) { k ->
             val o = start + k
             if (o >= l.text.length) null else {
-                val line = l.getLineForOffset(o); val a = l.getPrimaryHorizontal(o); val b = if (o + 1 < l.getLineEnd(line)) l.getPrimaryHorizontal(o + 1) else l.getLineRight(line)
+                val line = l.getLineForOffset(o); val a = l.getPrimaryHorizontal(o); val edge = if (l.getParagraphDirection(line) == android.text.Layout.DIR_RIGHT_TO_LEFT) l.getLineLeft(line) else l.getLineRight(line)
+                val b = if (o + 1 < l.getLineEnd(line)) l.getPrimaryHorizontal(o + 1) else edge
                 val r = RectF(min(a, b), l.getLineTop(line).toFloat(), max(a, b), l.getLineBottom(line).toFloat()).apply { offset(n.textX.toFloat(), n.textY.toFloat()) }
                 if (!r.intersect(RectF(n.visible))) null else toScreen(r)
             }
@@ -748,7 +759,7 @@ internal class AndroidComposeViewAccessibilityDelegateCompat(private val view: C
                 return arguments != null && traverse(n, arguments.getInt(AccessibilityNodeInfo.ACTION_ARGUMENT_MOVEMENT_GRANULARITY_INT),
                     action == AccessibilityNodeInfo.ACTION_NEXT_AT_MOVEMENT_GRANULARITY, arguments.getBoolean(AccessibilityNodeInfo.ACTION_ARGUMENT_EXTEND_SELECTION_BOOLEAN))
             AccessibilityNodeInfo.ACTION_SET_SELECTION -> {
-                val ok = setSelection(n, arguments?.getInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_START_INT, -1) ?: -1, arguments?.getInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_END_INT, -1) ?: -1)
+                val ok = setSelection(n, arguments?.getInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_START_INT, -1) ?: -1, arguments?.getInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_END_INT, -1) ?: -1, false)
                 if (ok) send(virtualViewId, AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED, 0)
                 return ok
             }
@@ -909,7 +920,7 @@ internal class AndroidComposeViewAccessibilityDelegateCompat(private val view: C
         val end = if (forward) range[1] else range[0]; var start = end
         if (extend && n.contentDescription == null && n.editableText != null) { start = selectionStart(n); if (start == Undefined) start = if (forward) range[0] else range[1] }
         pendingTraversed = Traversed(n.id, if (forward) AccessibilityNodeInfo.ACTION_NEXT_AT_MOVEMENT_GRANULARITY else AccessibilityNodeInfo.ACTION_PREVIOUS_AT_MOVEMENT_GRANULARITY, granularity, range[0], range[1], SystemClock.uptimeMillis())
-        setSelection(n, start, end)
+        setSelection(n, start, end, true)
         return true
     }
     private fun iterator(n: Node, text: String, granularity: Int): AccessibilityIterators.TextSegmentIterator? {
@@ -920,15 +931,16 @@ internal class AndroidComposeViewAccessibilityDelegateCompat(private val view: C
             AccessibilityNodeInfo.MOVEMENT_GRANULARITY_PARAGRAPH -> AccessibilityIterators.ParagraphTextSegmentIterator.getInstance()
             AccessibilityNodeInfo.MOVEMENT_GRANULARITY_LINE, AccessibilityNodeInfo.MOVEMENT_GRANULARITY_PAGE -> {
                 val l = Bridge.layouts[n.layout] ?: return null
-                LineTextSegmentIterator(l, if (granularity == AccessibilityNodeInfo.MOVEMENT_GRANULARITY_PAGE) n.whole.height() else 0)
+                LineTextSegmentIterator(l, if (granularity == AccessibilityNodeInfo.MOVEMENT_GRANULARITY_PAGE) n.visible.height() else 0)
             }
             else -> return null
         }
         it.initialize(text)
         return it
     }
-    private fun setSelection(n: Node, start: Int, end: Int): Boolean {
-        if (n.has(SetSelection) && n.enabled) return view.mine { Bridge.semanticsAction(n.id, SetSelection, start.toFloat(), end.toFloat(), null) }
+    /** [traversal]: moving by granularity, whose offsets are the untransformed text's; a service's own are the shown text's. */
+    private fun setSelection(n: Node, start: Int, end: Int, traversal: Boolean): Boolean {
+        if (n.has(SetSelection) && n.enabled) return view.mine { Bridge.semanticsAction(n.id, SetSelection, start.toFloat(), end.toFloat(), if (traversal) "t" else null) }
         if (start == end && end == cursor) return false
         val text = n.iterableText ?: return false
         cursor = if (start >= 0 && start == end && end <= text.length) start else Undefined
@@ -1007,7 +1019,8 @@ internal class AndroidComposeViewAccessibilityDelegateCompat(private val view: C
             val text = n.editableText ?: ""; val e = event(id, AccessibilityEvent.TYPE_VIEW_TEXT_SELECTION_CHANGED)
             e.fromIndex = n.selectionStart; e.toIndex = n.selectionEnd; e.itemCount = text.length; e.text.add(text.take(ParcelSafeTextLength)); send(e); sendTraversed(n)
         }
-        if (n.horizontal != o.horizontal || n.vertical != o.vertical) if (n.horizontal != null || n.vertical != null) {
+        // scheduleScrollEventIfNeeded: a new maximum or direction alone is no scroll.
+        if (n.horizontal != null && o.horizontal != null && n.horizontal!!.value != o.horizontal!!.value || n.vertical != null && o.vertical != null && n.vertical!!.value != o.vertical!!.value) {
             content(AccessibilityEvent.CONTENT_CHANGE_TYPE_SUBTREE)
             val e = event(id, AccessibilityEvent.TYPE_VIEW_SCROLLED)
             n.horizontal?.let { e.scrollX = it.value.toInt(); e.maxScrollX = it.maxValue.toInt() }; n.vertical?.let { e.scrollY = it.value.toInt(); e.maxScrollY = it.maxValue.toInt() }
@@ -1053,11 +1066,11 @@ internal class AndroidComposeViewAccessibilityDelegateCompat(private val view: C
 
 /** AccessibilityIterators.LineTextSegmentIterator and, with a page height, PageTextSegmentIterator, on Android's own layout. */
 private class LineTextSegmentIterator(private val layout: android.text.Layout, private val pageHeight: Int) : AccessibilityIterators.AbstractTextSegmentIterator() {
-    private fun visibleEnd(line: Int) = layout.getLineVisibleEnd(line)
+    private fun visibleEnd(line: Int) = layout.getLineEnd(line)          // Compose's iterators count the space or newline
     override fun following(current: Int): IntArray? {
         if (text.isEmpty() || current >= text.length) return null
         val start = max(current, 0); val line = layout.getLineForOffset(start)
-        if (pageHeight > 0) { val y = layout.getLineTop(line) + pageHeight; val last = if (y < layout.height) layout.getLineForVertical(y) - 1 else layout.lineCount - 1; return getRange(start, visibleEnd(max(last, line))) }
+        if (pageHeight > 0) { val y = layout.getLineTop(line) + pageHeight; val last = if (y < layout.getLineTop(layout.lineCount - 1)) layout.getLineForVertical(y) - 1 else layout.lineCount - 1; return getRange(start, visibleEnd(max(last, line))) }
         val next = if (layout.getLineStart(line) == start) line else line + 1
         return if (next >= layout.lineCount) null else getRange(layout.getLineStart(next), visibleEnd(next))
     }

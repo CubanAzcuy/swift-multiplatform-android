@@ -13,7 +13,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-// Modified for SwiftMultiplatform: the draw style arrives from Swift as numbers; a path effect is not carried.
+// Modified for SwiftMultiplatform: the draw style arrives from Swift as numbers, its path effect already built.
 package dev.swiftmultiplatform.ui.text.platform.style
 
 import android.graphics.Paint

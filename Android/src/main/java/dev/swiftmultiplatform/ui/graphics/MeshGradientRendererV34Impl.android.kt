@@ -51,7 +51,8 @@ internal class MeshGradientRendererV34Impl {
      */
     fun draw(canvas: Canvas, c: IntArray, at: Int, blend: android.graphics.BlendMode?) {
         fun g(k: Int) = Float.fromBits(c[at + k])
-        if (!canvas.isHardwareAccelerated) return
+        // A software canvas draws no Mesh: triangles instead (drawFallbackIfNeeded).
+        if (!canvas.isHardwareAccelerated) { drawSoftware(canvas, c, at, blend); return }
         val u = c[at + 2]; val v = c[at + 3]; val w = g(4); val h = g(5); val count = c[at + 6]
         val geometry = u != subdivisionsU || v != subdivisionsV
         if (geometry) { buildVertexAndIndexBuffer(u, v); subdivisionsU = u; subdivisionsV = v }
@@ -74,6 +75,70 @@ internal class MeshGradientRendererV34Impl {
         canvas.save(); canvas.translate(g(9), g(10))
         canvas.drawMesh(mesh, BlendMode.DST, paint)
         canvas.restore()
+    }
+
+    /** MeshGradientRendererImpl's part: the two shaders' sums, on the processor, for one patch. */
+    private fun drawSoftware(canvas: Canvas, c: IntArray, at: Int, blend: android.graphics.BlendMode?) {
+        fun g(k: Int) = Float.fromBits(c[at + k])
+        val u = c[at + 2]; val v = c[at + 3]; val bicubic = c[at + 8] != 0; val alpha = g(11)
+        // The 4 by 4 control points: corners A B C D, and each corner's offsets towards its neighbours.
+        val px = FloatArray(16); val py = FloatArray(16)
+        fun point(i: Int, corner: Int, offsets: Int) {
+            px[i] = g(12 + corner * 2) + if (offsets < 0) 0f else g(offsets + corner * 2)
+            py[i] = g(13 + corner * 2) + if (offsets < 0) 0f else g(offsets + corner * 2 + 1)
+        }
+        val left = 84; val right = 92; val top = 100; val bottom = 108
+        point(0, 0, -1); point(3, 1, -1); point(12, 2, -1); point(15, 3, -1)
+        point(1, 0, right); point(2, 1, left); point(13, 2, right); point(14, 3, left)
+        point(4, 0, bottom); point(8, 2, top); point(7, 1, bottom); point(11, 3, top)
+        for (p in listOf(px, py)) {
+            p[5] = p[1] + p[4] - p[0]; p[6] = p[2] + p[7] - p[3]; p[9] = p[8] + p[13] - p[12]; p[10] = p[11] + p[14] - p[15]
+        }
+        val vertices = FloatArray(u * v * 2); val shades = IntArray(u * v * 2)          // drawVertices wants as many as floats
+        fun bezier(t: Float) = floatArrayOf((1 - t) * (1 - t) * (1 - t), 3 * t * (1 - t) * (1 - t), 3 * t * t * (1 - t), t * t * t)
+        fun spline(t: Float) = floatArrayOf((-t + 2 * t * t - t * t * t) / 2, (2 - 5 * t * t + 3 * t * t * t) / 2, (t + 4 * t * t - 3 * t * t * t) / 2, (t * t * t - t * t) / 2)
+        val lab = FloatArray(4)
+        for (i in 0 until u) for (j in 0 until v) {
+            val s = i.toFloat() / (u - 1); val t = j.toFloat() / (v - 1); val n = i * v + j
+            val bs = bezier(s); val bt = bezier(t)
+            var x = 0f; var y = 0f
+            for (row in 0..3) for (col in 0..3) { val weight = bt[row] * bs[col]; x += weight * px[row * 4 + col]; y += weight * py[row * 4 + col] }
+            vertices[n * 2] = x; vertices[n * 2 + 1] = y
+            lab.fill(0f)
+            if (bicubic) {
+                val cs = spline(s); val ct = spline(t)
+                for (row in 0..3) for (col in 0..3) for (k in 0..3) lab[k] += ct[row] * cs[col] * g(20 + (row * 4 + col) * 4 + k)
+            } else for (k in 0..3) {
+                fun corner(index: Int) = g(20 + index * 4 + k)
+                val from = corner(5) + (corner(9) - corner(5)) * t; val to = corner(6) + (corner(10) - corner(6)) * t
+                lab[k] = from + (to - from) * s
+            }
+            shades[n] = srgb(lab, alpha)
+        }
+        val indices = ShortArray((u - 1) * (v - 1) * 6)
+        var w = 0
+        for (i in 0 until u - 1) for (j in 0 until v - 1) {
+            val n = i * v + j
+            for (index in intArrayOf(n, n + v, n + 1, n + 1, n + v, n + v + 1)) indices[w++] = index.toShort()
+        }
+        paint.alpha = 255; paint.blendMode = blend
+        canvas.save(); canvas.translate(g(9), g(10))
+        canvas.drawVertices(Canvas.VertexMode.TRIANGLES, vertices.size, vertices, 0, null, 0, shades, 0, indices, 0, indices.size, paint)
+        canvas.restore()
+    }
+
+    private fun srgb(lab: FloatArray, alpha: Float): Int {
+        val l = (lab[0] + 0.3963377774f * lab[1] + 0.2158037573f * lab[2]).let { it * it * it }
+        val m = (lab[0] - 0.1055613458f * lab[1] - 0.0638541728f * lab[2]).let { it * it * it }
+        val s = (lab[0] - 0.0894841775f * lab[1] - 1.2914855480f * lab[2]).let { it * it * it }
+        fun channel(linear: Float): Int {
+            val x = linear.coerceIn(0f, 1f)
+            return Math.round(255 * if (x <= 0.0031308f) x * 12.92f else 1.055f * Math.pow(x.toDouble(), 1 / 2.4).toFloat() - 0.055f)
+        }
+        return android.graphics.Color.argb(Math.round(255 * (lab[3].coerceIn(0f, 1f) * alpha)),
+            channel(4.0767416621f * l - 3.3077115913f * m + 0.2309699292f * s),
+            channel(-1.2684380046f * l + 2.6097574011f * m - 0.3413193965f * s),
+            channel(-0.0041960863f * l - 0.7034186147f * m + 1.7076147010f * s))
     }
 
     private fun buildVertexAndIndexBuffer(tesselationFactorU: Int, tesselationFactorV: Int) {

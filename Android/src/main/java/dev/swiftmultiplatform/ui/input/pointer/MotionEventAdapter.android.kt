@@ -89,7 +89,11 @@ internal class MotionEventAdapter {
             else -> return 0
         }
         clearOnDeviceChange(e)
-        if (action == 0) { val p = e.getPointerId(e.actionIndex); if (ids.indexOfKey(p) < 0) ids.put(p, nextId++) }
+        if (action == 0) {
+            val p = e.getPointerId(e.actionIndex)
+            // A mouse's id outlives the release, as after a hover (addFreshIds).
+            if (ids.indexOfKey(p) < 0) { ids.put(p, nextId++); if (e.getToolType(e.actionIndex) == MotionEvent.TOOL_TYPE_MOUSE) hoverIds.put(p, true) }
+        }
         val w = Bridge.words
         for (i in 0 until e.pointerCount) {
             val o = i * 5
@@ -127,12 +131,16 @@ internal class MotionEventAdapter {
     private fun removeStaleIds(e: MotionEvent) {
         if (e.actionMasked == ACTION_UP || e.actionMasked == ACTION_POINTER_UP) e.getPointerId(e.actionIndex).let { if (!hoverIds.get(it)) ids.delete(it) }
         // Remove any ids that don't currently exist in the event.
-        if (ids.size() > e.pointerCount) for (i in ids.size() - 1 downTo 0) if (e.findPointerIndex(ids.keyAt(i)) < 0) ids.removeAt(i)
+        if (ids.size() > e.pointerCount) for (i in ids.size() - 1 downTo 0) if (e.findPointerIndex(ids.keyAt(i)) < 0) { hoverIds.delete(ids.keyAt(i)); ids.removeAt(i) }
     }
     /** When the tool or its source changes, ids start over. */
     private fun clearOnDeviceChange(e: MotionEvent) {
         if (e.pointerCount != 1) return
         val tool = e.getToolType(0); val source = e.source
-        if (tool != previousToolType || source != previousSource) { previousToolType = tool; previousSource = source; ids.clear(); hoverIds.clear() }
+        // A mouse or touchpad that is now called a finger, or the other way, is still the same device.
+        val changed = if (source == android.view.InputDevice.SOURCE_MOUSE || source == android.view.InputDevice.SOURCE_TOUCHPAD)
+            source != previousSource || tool != previousToolType && tool != MotionEvent.TOOL_TYPE_MOUSE && tool != MotionEvent.TOOL_TYPE_FINGER
+        else tool != previousToolType || source != previousSource
+        if (changed) { previousToolType = tool; previousSource = source; ids.clear(); hoverIds.clear() }
     }
 }

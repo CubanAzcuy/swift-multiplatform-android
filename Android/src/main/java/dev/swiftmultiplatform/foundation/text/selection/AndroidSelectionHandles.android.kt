@@ -115,7 +115,7 @@ class AndroidTextFieldOverlays(private val host: ComposeView) {
             val m = magnifier ?: Magnifier(on).also { magnifier = it; host.mine { Bridge.magnifierWidth(it.width) } }
             val (x, y) = host.inputOrigin
             magnified = PointF(f(20), f(21)); m.show(f(20) - x, f(21) - y)
-        } else if (magnified != null) { magnified = null; magnifier?.dismiss(); magnifier = null }
+        } else if (magnified != null) { magnified = null; magnifier?.dismiss(); magnifier = null; magnifiedView = null }
     }
     /** The magnifier copies the screen: once more when what was just drawn is there. */
     fun onFrame() { if (Build.VERSION.SDK_INT >= 28 && magnified != null) host.postOnAnimation { if (magnified != null) magnifier?.update() } }
@@ -123,6 +123,6 @@ class AndroidTextFieldOverlays(private val host: ComposeView) {
         if (!shown) return
         handles.forEach { it.hide() }; toolbar.hide()
         if (Build.VERSION.SDK_INT >= 28) magnifier?.dismiss()
-        magnifier = null; magnified = null
+        magnifier = null; magnified = null; magnifiedView = null          // a closed window's views are let go
     }
 }

@@ -18,12 +18,16 @@ package dev.swiftmultiplatform.ui.res
 
 import android.content.Context
 
+private val resourceIds = java.util.concurrent.ConcurrentHashMap<String, Int>()
+
 /** `query`: kind, name (`android:name` for one of the system's own), then arguments, split by tabs. Null when there is none. */
 internal fun answerResource(c: Context, query: String): String? = runCatching {
     val q = query.split('\t'); val r = c.resources
     val system = q[1].startsWith("android:"); val name = if (system) q[1].substring(8) else q[1]
     val type = when (q[0]) { "strings", "ints" -> "array"; "int" -> "integer"; else -> q[0] }
-    val id = r.getIdentifier(name, type, if (system) "android" else c.packageName)
+    val owner = if (system) "android" else c.packageName
+    // Looked up by name once: the search is slow, and the ids don't change with the configuration.
+    val id = resourceIds.getOrPut("$owner:$type/$name") { r.getIdentifier(name, type, owner) }
     // A colour that only newer Androids have is asked for without knowing.
     if (id == 0) { if (!system) android.util.Log.e("Compose", "no $type has the name $name"); return null }
     fun args(from: Int): Array<Any> = q.drop(from).map { a -> val v = a.substring(1); when (a[0]) { 'i' -> v.toLong(); 'd' -> v.toDouble(); else -> v.replace('\u001e', '\t') } }.toTypedArray<Any>()

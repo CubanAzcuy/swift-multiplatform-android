@@ -24,6 +24,9 @@ import android.os.Build
 import android.view.View
 import android.view.WindowInsets
 import android.view.WindowInsetsAnimation
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsAnimationCompat
+import androidx.core.view.WindowInsetsCompat
 
 /** Before Android 11 there are no kinds and no animation; those come from the older calls, as in WindowInsetsCompat. */
 internal class InsetsListener(private val view: ComposeView, private val on: View = view) : View.OnApplyWindowInsetsListener, Runnable {
@@ -37,14 +40,41 @@ internal class InsetsListener(private val view: ComposeView, private val on: Vie
     var savedInsets: WindowInsets? = null
 
     init {
-        on.setOnApplyWindowInsetsListener(this)
-        if (Build.VERSION.SDK_INT >= 30) setAnimationCallback()
+        if (Build.VERSION.SDK_INT >= 30) on.setOnApplyWindowInsetsListener(this)
+        // Below Android 11 the animation is androidx.core's, which asks for the listener to be set through it.
+        else ViewCompat.setOnApplyWindowInsetsListener(on) { v, i ->
+            WindowInsetsCompat.toWindowInsetsCompat(onApplyWindowInsets(v, i.toWindowInsets()!!), v)
+        }
+        setAnimationCallback()
     }
 
     /** [ComposeView.consumeWindowInsets]: what the views under this one are told of the insets. */
     fun setAnimationCallback() {
         if (Build.VERSION.SDK_INT >= 30) on.setWindowInsetsAnimationCallback(Animation(
             if (view.consumeWindowInsets) WindowInsetsAnimation.Callback.DISPATCH_MODE_STOP else WindowInsetsAnimation.Callback.DISPATCH_MODE_CONTINUE_ON_SUBTREE))
+        else ViewCompat.setWindowInsetsAnimationCallback(on, CompatAnimation(
+            if (view.consumeWindowInsets) WindowInsetsAnimationCompat.Callback.DISPATCH_MODE_STOP else WindowInsetsAnimationCompat.Callback.DISPATCH_MODE_CONTINUE_ON_SUBTREE))
+    }
+
+    /** [Animation] below Android 11. It has no courses to report (the IME animation's source and target are Android 11's). */
+    private inner class CompatAnimation(mode: Int) : WindowInsetsAnimationCompat.Callback(mode) {
+        override fun onPrepare(animation: WindowInsetsAnimationCompat) { prepared = true }
+        override fun onStart(animation: WindowInsetsAnimationCompat, bounds: WindowInsetsAnimationCompat.BoundsCompat): WindowInsetsAnimationCompat.BoundsCompat {
+            prepared = false
+            if (animation.durationMillis != 0L) runningAnimationMask = runningAnimationMask or animation.typeMask
+            return bounds
+        }
+        override fun onProgress(insets: WindowInsetsCompat, runningAnimations: MutableList<WindowInsetsAnimationCompat>): WindowInsetsCompat {
+            insets.toWindowInsets()?.let { update(it) }
+            return if (view.consumeWindowInsets) WindowInsetsCompat.CONSUMED else insets
+        }
+        override fun onEnd(animation: WindowInsetsAnimationCompat) {
+            prepared = false
+            runningAnimationMask = runningAnimationMask and animation.typeMask.inv()
+            if (runningAnimationMask != 0) return
+            savedInsets?.let { updateImeAnimationSource(it); updateImeAnimationTarget(it); update(it) }
+            savedInsets = null
+        }
     }
 
     private inner class Animation(mode: Int) : WindowInsetsAnimation.Callback(mode) {
@@ -69,12 +99,13 @@ internal class InsetsListener(private val view: ComposeView, private val on: Vie
             types.forEachIndexed { k, t -> if (type and t != 0) values[COURSES + k * COURSE] = 0 }
             val allFinished = runningAnimationMask == 0
             val insets = savedInsets
+            var sent = false
             if (insets != null) {
                 if (allFinished || type and WindowInsets.Type.ime() != 0) { updateImeAnimationSource(insets); updateImeAnimationTarget(insets) }
-                if (allFinished) update(insets)
+                if (allFinished) { update(insets); sent = true }          // sends
             }
             if (allFinished) savedInsets = null
-            send()
+            if (!sent) send()
         }
     }
 
@@ -114,7 +145,8 @@ internal class InsetsListener(private val view: ComposeView, private val on: Vie
         } else if (runningAnimationMask == 0) {
             // While an animation runs, onProgress updates the insets.
             updateImeAnimationSource(insets)
-            update(insets)
+            update(insets)          // sends
+            return consumed(insets)
         }
         send()
         return consumed(insets)

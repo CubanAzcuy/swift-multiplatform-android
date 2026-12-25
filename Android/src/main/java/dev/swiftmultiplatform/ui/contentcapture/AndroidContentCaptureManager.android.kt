@@ -67,6 +67,7 @@ internal class AndroidContentCaptureManager(private val view: ComposeView) {
         } else {
             val s = session ?: return
             for (id in previous.keys) s.newAutofillId(view.autofillId, id.toLong()).let { s.notifyViewDisappeared(it) }
+            if (previous.isNotEmpty()) flush(s)          // ends the batch (notifyContentCaptureChanges)
             previous.clear(); session = null
             view.removeCallbacks(checker); checking = false
         }

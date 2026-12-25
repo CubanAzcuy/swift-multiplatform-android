@@ -93,10 +93,10 @@ object JavaCalls {
     private fun convert(p: Class<*>, a: Any): Any? = when {
         p.isInstance(a) -> a
         a is Boolean -> if (p == Boolean::class.java) a else null
-        a is Number -> when (p) {
+        a is Number -> when (p.kotlin.javaPrimitiveType ?: p) {          // a boxed parameter takes what its primitive does
             Int::class.java -> if (a is Float || a is Double) null else a.toInt()
             Long::class.java -> if (a is Float || a is Double) null else a.toLong()
-            Float::class.java, java.lang.Float::class.java -> a.toFloat(); Double::class.java -> a.toDouble()
+            Float::class.java -> a.toFloat(); Double::class.java -> a.toDouble()
             Short::class.java -> a.toShort(); Byte::class.java -> a.toByte(); Char::class.java -> a.toInt().toChar()
             else -> null
         }
