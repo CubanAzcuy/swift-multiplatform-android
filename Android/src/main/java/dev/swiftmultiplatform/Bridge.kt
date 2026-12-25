@@ -30,6 +30,7 @@ import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
 import android.view.inputmethod.InputMethodManager
 import dev.swiftmultiplatform.foundation.text.input.internal.*
+import dev.swiftmultiplatform.foundation.text.backgroundTextMeasurement
 import dev.swiftmultiplatform.ui.text.android.selection.*
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -692,10 +693,9 @@ object Bridge {
     }
     /** Compose gives letter-spaced text half a pixel more, which ends up as a whole one (LayoutIntrinsics' shouldIncreaseMaxIntrinsic). */
     private fun spaced(s: CharSequence, p: TextPaint) = if (p.letterSpacing != 0f && s.isNotEmpty()) 1 else 0
-    /** Swift asks for a paragraph; Android shapes and measures it. The result goes back through [text]. */
-    @JvmStatic fun measureText(plain: String, size: Float, weight: Int, italic: Boolean, width: Int, maxLines: Int, ellipsis: Boolean, face: Int, spans: Int, minWidth: Int, letterSpacing: Float, lineHeight: Float, look: Int, fontScale: Float): Int {
+    /** The text as Android is given it, with its paint; the third is what still wants to hear of the layout's height. */
+    private fun paragraph(plain: String, size: Float, weight: Int, italic: Boolean, face: Int, spans: Int, letterSpacing: Float, lineHeight: Float, look: Int, fontScale: Float, e: Extra): Triple<CharSequence, TextPaint, LineHeightStyleSpan?> {
         textFontScale = fontScale
-        val e = Extra(spans * 9, words)
         val p = TextPaint(Paint.ANTI_ALIAS_FLAG)
         p.textSize = sp(size)
         p.typeface = typeface(face, weight, italic)
@@ -727,6 +727,21 @@ object Bridge {
         if (e[0] == 1 && letterSpacing != 0f && (look shr 8 and 7).let { it in 2..4 || it == 6 } && plain.isNotEmpty()) {
             s = (s as? SpannableString ?: SpannableString(s)).also { it.setSpan(IndentationFixSpan(), plain.length - 1, plain.length - 1, 0) }
         }
+        return Triple(s, p, span)
+    }
+    /**
+     * BackgroundTextMeasurement: the same text and paint as [measureText] would make, measured on [executor] only for Android
+     * to keep the shapes of its words. Both are new here and never touched by this thread again.
+     */
+    @JvmStatic fun measureTextInBackground(executor: java.util.concurrent.Executor, plain: String, size: Float, weight: Int, italic: Boolean, face: Int, spans: Int, letterSpacing: Float, lineHeight: Float, look: Int, fontScale: Float) {
+        val e = Extra(spans * 9, words)
+        val (s, p, _) = paragraph(plain, size, weight, italic, face, spans, letterSpacing, lineHeight, look, fontScale, e)
+        backgroundTextMeasurement(executor, s, p, e.direction)
+    }
+    /** Swift asks for a paragraph; Android shapes and measures it. The result goes back through [text]. */
+    @JvmStatic fun measureText(plain: String, size: Float, weight: Int, italic: Boolean, width: Int, maxLines: Int, ellipsis: Boolean, face: Int, spans: Int, minWidth: Int, letterSpacing: Float, lineHeight: Float, look: Int, fontScale: Float): Int {
+        val e = Extra(spans * 9, words)
+        val (s, p, span) = paragraph(plain, size, weight, italic, face, spans, letterSpacing, lineHeight, look, fontScale, e)
         var laid = lay(s, p, width, maxLines, minWidth, look, e)
         var text: CharSequence = s
         // Before Android 15 the letter spacing stays on the characters that start and middle ellipsis leave out.
