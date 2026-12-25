@@ -134,11 +134,11 @@ class AndroidTextContextMenuToolbarProvider(private val view: ComposeView) {
     private val worker by lazy { Executors.newSingleThreadExecutor() }
     private fun widgetType() = if (view.mine { Bridge.hasField() }) TextClassifier.WIDGET_TYPE_EDITTEXT else TextClassifier.WIDGET_TYPE_TEXTVIEW
     /** On the worker. */
-    private fun classification(t: String, a: Int, b: Int, type: String): Classified? = runCatching {
+    private fun classification(t: String, a: Int, b: Int, type: String, locales: android.os.LocaleList): Classified? = runCatching {
         val c = view.context
         val s = c.getSystemService(TextClassificationManager::class.java)
             .createTextClassificationSession(TextClassificationContext.Builder(c.packageName, type).build())
-        val k = s.classifyText(TextClassification.Request.Builder(t, a, b).setDefaultLocales(view.mine { Bridge.classifierLocales() }).build())
+        val k = s.classifyText(TextClassification.Request.Builder(t, a, b).setDefaultLocales(locales).build())
         s.destroy()
         @Suppress("DEPRECATION")
         val legacy = k.intent?.takeIf { k.actions.isEmpty() && !k.label.isNullOrEmpty() }?.let {
@@ -151,8 +151,10 @@ class AndroidTextContextMenuToolbarProvider(private val view: ComposeView) {
         if (Build.VERSION.SDK_INT < 28 || min == max || text.isEmpty() || items and 2 == 0) return
         val t = text; val a = min; val b = max; val type = widgetType()
         if (classified?.let { it.text == t && it.min == a && it.max == b } == true) return
+        // Asked of Swift here: the worker may not.
+        val locales = view.mine { Bridge.classifierLocales() }
         worker.execute {
-            val r = classification(t, a, b, type) ?: return@execute
+            val r = classification(t, a, b, type, locales) ?: return@execute
             view.post { classified = r; if ((r.actions.isNotEmpty() || r.legacy != null) && r.text == text && r.min == min && r.max == max) mode?.invalidate() }
         }
     }
@@ -188,7 +190,8 @@ class AndroidTextContextMenuToolbarProvider(private val view: ComposeView) {
         // As the toolbar: asked on the worker, and the menu does not wait long for it.
         val type = widgetType()
         val known = if (Build.VERSION.SDK_INT < 28) null else runCatching {
-            worker.submit<Classified?> { classification(t, a, b, type) }.get(200, java.util.concurrent.TimeUnit.MILLISECONDS)
+            val locales = view.mine { Bridge.classifierLocales() }
+            worker.submit<Classified?> { classification(t, a, b, type, locales) }.get(200, java.util.concurrent.TimeUnit.MILLISECONDS)
         }.getOrNull()
         menuActions = known?.let { c -> if (c.actions.isNotEmpty()) c.actions else listOfNotNull(c.legacy) } ?: emptyList()
         val texts = processors()

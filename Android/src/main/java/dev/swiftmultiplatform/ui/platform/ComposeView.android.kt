@@ -549,17 +549,10 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
     private val treeLifecycle = ViewTreeLifecycle(this, { end() }) { lifecycle = it }
     private val treeState = ViewTreeSavedState(this) { if (started) mine { Bridge.save() } else savedState }
     private val trimmed = ComposeViewContextCallback { if (started) mine { Bridge.trimMemory() } }
-    private val watch = object : android.app.Application.ActivityLifecycleCallbacks {
-        override fun onActivityCreated(a: android.app.Activity, b: android.os.Bundle?) {}
-        override fun onActivityStarted(a: android.app.Activity) { if (a === activity && !treeLifecycle.isOwn) lifecycle = 2 }
-        override fun onActivityResumed(a: android.app.Activity) { if (a === activity && !treeLifecycle.isOwn) lifecycle = 3 }
-        override fun onActivityPaused(a: android.app.Activity) { if (a === activity && !treeLifecycle.isOwn) lifecycle = 2 }
-        override fun onActivityStopped(a: android.app.Activity) { if (a === activity && !treeLifecycle.isOwn) lifecycle = 1 }
-        override fun onActivitySaveInstanceState(a: android.app.Activity, b: android.os.Bundle) {}
-        override fun onActivityDestroyed(a: android.app.Activity) { if (a === activity) a.application.unregisterActivityLifecycleCallbacks(this) }
-    }
+    internal fun activityState(a: android.app.Activity, state: Int) { if (a === activity && !treeLifecycle.isOwn) lifecycle = state }
+    internal fun livesIn(a: android.app.Activity) = a === activity
     // Registered from the start: the view joins its window only after the activity has resumed.
-    init { activity?.application?.registerActivityLifecycleCallbacks(watch) }
+    init { activity?.application?.registerActivityLifecycleCallbacks(ActivityWatch(this)) }
 
     /** For an activity of your own: call it from `onBackPressed`. False when the content has no use for Back. */
     fun goBack() = started && mine { Bridge.goBack() }
@@ -1468,3 +1461,21 @@ private object ActivityStores : android.app.Application.ActivityLifecycleCallbac
 private val LIGHT_BARS get() = android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
 /** Off only to measure what it does. */
 var holdFirstFrame = true
+
+/** Tells a view how its activity is doing, without keeping the view: one that is thrown away while its activity lives is freed. */
+private class ActivityWatch(view: ComposeView) : android.app.Application.ActivityLifecycleCallbacks {
+    private val ref = java.lang.ref.WeakReference(view)
+    private fun tell(a: android.app.Activity, state: Int) {
+        val v = ref.get()
+        if (v == null) a.application.unregisterActivityLifecycleCallbacks(this) else v.activityState(a, state)
+    }
+    override fun onActivityCreated(a: android.app.Activity, b: android.os.Bundle?) {}
+    override fun onActivityStarted(a: android.app.Activity) = tell(a, 2)
+    override fun onActivityResumed(a: android.app.Activity) = tell(a, 3)
+    override fun onActivityPaused(a: android.app.Activity) = tell(a, 2)
+    override fun onActivityStopped(a: android.app.Activity) = tell(a, 1)
+    override fun onActivitySaveInstanceState(a: android.app.Activity, b: android.os.Bundle) {}
+    override fun onActivityDestroyed(a: android.app.Activity) {
+        if (ref.get()?.livesIn(a) != false) a.application.unregisterActivityLifecycleCallbacks(this)
+    }
+}

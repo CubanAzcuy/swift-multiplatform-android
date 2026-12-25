@@ -825,22 +825,28 @@ object Bridge {
         if (top != 0) tops.put(nextText, top)
         if (n < l.lineCount) cuts.put(nextText, l.getLineBottom(n - 1))
         var max = 0f
-        words.put(0, n); words.put(2, if (n < l.lineCount || n > 0 && l.getEllipsisCount(n - 1) > 0) 1 else 0)
+        val shown = placeholderSpans(l)
+        // More lines than the shared buffer holds go to an array of their own, which Swift asks for in pieces (`measuredPart`).
+        val need = 3 + n * 8 + 1 + shown.size * 5
+        val out = if (need <= words.capacity()) words else java.nio.IntBuffer.allocate(need)
+        out.put(0, n); out.put(2, if (n < l.lineCount || n > 0 && l.getEllipsisCount(n - 1) > 0) 1 else 0)
         for (i in 0 until n) {
             val o = 3 + i * 8; val lw = l.getLineWidth(i); max = maxOf(max, lw)
-            words.put(o, (l.getLineLeft(i) + if (i == n - 1) pad else 0f).toRawBits()); words.put(o + 1, lw.toRawBits()); words.put(o + 2, (if (single != null) 0f else (l.getLineTop(i) + if (i == 0) 0 else top).toFloat()).toRawBits())
-            words.put(o + 3, (l.getLineBaseline(i) + top).toFloat().toRawBits()); words.put(o + 4, (single?.second ?: (l.getLineBottom(i) + top + if (i == n - 1) (span?.bottomPadding ?: 0) + extra else 0)).toFloat().toRawBits())
-            words.put(o + 5, l.getLineStart(i)); words.put(o + 6, l.getLineEnd(i))
-            words.put(o + 7, (if (l.getEllipsisCount(i) > 0) 1 else 0) or (if (l.getParagraphDirection(i) < 0) 2 else 0))
+            out.put(o, (l.getLineLeft(i) + if (i == n - 1) pad else 0f).toRawBits()); out.put(o + 1, lw.toRawBits()); out.put(o + 2, (if (single != null) 0f else (l.getLineTop(i) + if (i == 0) 0 else top).toFloat()).toRawBits())
+            out.put(o + 3, (l.getLineBaseline(i) + top).toFloat().toRawBits()); out.put(o + 4, (single?.second ?: (l.getLineBottom(i) + top + if (i == n - 1) (span?.bottomPadding ?: 0) + extra else 0)).toFloat().toRawBits())
+            out.put(o + 5, l.getLineStart(i)); out.put(o + 6, l.getLineEnd(i))
+            out.put(o + 7, (if (l.getEllipsisCount(i) > 0) 1 else 0) or (if (l.getParagraphDirection(i) < 0) 2 else 0))
         }
-        placeholders(l, n, top, 3 + n * 8)
+        placeholders(l, n, top, 3 + n * 8, shown, out)
         // As wide as Compose makes it: text that had to wrap, or was cut, takes the width it was given.
         if (whole) max = l.width.toFloat() else if (width >= 0 && n > 0) {
             val wrapped = (0 until l.lineCount - 1).any { val e = l.getLineEnd(it); e > 0 && s[e - 1] != '\n' }
             if (wrapped) max = l.width.toFloat() else if (l.getEllipsisCount(n - 1) > 0) max = minOf(l.width.toFloat(), ceil(Layout.getDesiredWidth(s, p)))
         }
         if (!whole && spaced(s, p) > 0 && max > 0f) { max = ceil(max) + 1; if (width >= 0) max = minOf(max, width.toFloat()) }
-        words.put(1, max.toRawBits())
+        out.put(1, max.toRawBits())
+        long = null
+        if (out !== words) { long = out.array(); words.put(2, 2); words.put(3, need) }
         // A span's gradient spans the whole paragraph (ShaderBrushSpan.size).
         if (s is Spanned && n > 0) for (b in s.getSpans(0, s.length, ShaderBrushSpan::class.java)) b.setSize(l.width.toFloat(), l.getLineBottom(n - 1).toFloat())
         layouts.put(nextText, l)
@@ -876,18 +882,29 @@ object Bridge {
             }
         }
     }
-    /** AndroidParagraph.placeholderRects, left in [words] from [at]: how many, then (shown, left, top, right, bottom) each. */
-    private fun placeholders(l: Layout, lines: Int, top: Int, at: Int) {
+    private fun placeholderSpans(l: Layout): List<PlaceholderSpan> {
+        val s = l.text as? Spanned ?: return emptyList()
+        return s.getSpans(0, s.length, PlaceholderSpan::class.java).sortedBy { s.getSpanStart(it) }
+    }
+    /** What [keep] found for a text too long for [words]. */
+    private var long: IntArray? = null
+    /** The part of it from [from] on, as much as fits, left in [words]. */
+    @JvmStatic fun measuredPart(from: Int) {
+        val all = long ?: return
+        val count = minOf(words.capacity(), all.size - from)
+        for (i in 0 until count) words.put(i, all[from + i])
+        if (from + count >= all.size) long = null
+    }
+    /** AndroidParagraph.placeholderRects, left in [out] from [at]: how many, then (shown, left, top, right, bottom) each. */
+    private fun placeholders(l: Layout, lines: Int, top: Int, at: Int, all: List<PlaceholderSpan>, out: java.nio.IntBuffer) {
         val s = l.text as? Spanned
-        val all = s?.getSpans(0, s.length, PlaceholderSpan::class.java)?.sortedBy { s.getSpanStart(it) } ?: emptyList()
-        val count = minOf(all.size, (words.capacity() - at - 1) / 5)
-        words.put(at, count)
-        for (i in 0 until count) {
+        out.put(at, all.size)
+        for (i in all.indices) {
             val span = all[i]; val o = at + 1 + i * 5
             val start = s!!.getSpanStart(span); val end = s.getSpanEnd(span)
             val line = l.getLineForOffset(start)
             val cut = line >= lines || l.getEllipsisCount(line) > 0 && end > l.getLineStart(line) + l.getEllipsisStart(line) || end > l.getLineEnd(line)
-            words.put(o, if (cut) 0 else 1)
+            out.put(o, if (cut) 0 else 1)
             if (cut) continue
             val ltrLine = l.getParagraphDirection(line) == Layout.DIR_LEFT_TO_RIGHT
             val rtlChar = l.isRtlCharAt(start)
@@ -906,8 +923,8 @@ object Bridge {
                 PlaceholderSpan.ALIGN_TEXT_BOTTOM -> m.descent + baseline - span.heightPx
                 else -> (m.ascent + m.descent - span.heightPx) / 2 + baseline
             }
-            words.put(o + 1, left.toRawBits()); words.put(o + 2, y.toFloat().toRawBits())
-            words.put(o + 3, (left + span.widthPx).toRawBits()); words.put(o + 4, (y + span.heightPx).toFloat().toRawBits())
+            out.put(o + 1, left.toRawBits()); out.put(o + 2, y.toFloat().toRawBits())
+            out.put(o + 3, (left + span.widthPx).toRawBits()); out.put(o + 4, (y + span.heightPx).toFloat().toRawBits())
         }
     }
 }
