@@ -208,6 +208,8 @@ object Bridge {
     fun imeText() = imeField(0) ?: ""
     /** The focused field's text itself, for autofill. */
     fun autofillText() = imeField(2)
+    /** "min max\ttext" for the floating toolbar: the text as shown, nothing of a password; null without a field. */
+    fun menuText() = imeField(6)
     fun imeState(): ImeState { imeField(1); return ImeState(words) }
     /** The app's own items for the menu over selected text. */
     fun textMenuItems(): List<String> = imeField(3)?.takeIf { it.isNotEmpty() }?.split('\n') ?: emptyList()
