@@ -205,7 +205,13 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
         if (!isInTouchMode) f = f or 512
         f = f or dev.swiftmultiplatform.ui.adaptive.deviceFacts(context, docked)
         val dialog = resources.getIdentifier("config_prefDialogWidth", "dimen", "android")
-        Bridge.writeWindow(w, h, resources.displayMetrics.density, c.fontScale, f, if (dialog != 0) resources.getDimensionPixelSize(dialog) else Math.round(320 * resources.displayMetrics.density), folds.words())
+        Bridge.writeWindow(w, h, resources.displayMetrics.density, c.fontScale, f, if (dialog != 0) resources.getDimensionPixelSize(dialog) else Math.round(320 * resources.displayMetrics.density), folds.words(), touchSettings())
+    }
+    /** AndroidViewConfiguration.android.kt: times in milliseconds, distances and speeds in pixels; -1 where this Android has none. */
+    private fun touchSettings(): IntArray {
+        val v = android.view.ViewConfiguration.get(context); val pen = Build.VERSION.SDK_INT >= 34
+        return intArrayOf(android.view.ViewConfiguration.getLongPressTimeout(), android.view.ViewConfiguration.getDoubleTapTimeout(), v.scaledTouchSlop,
+            v.scaledMaximumFlingVelocity, v.scaledMinimumFlingVelocity, if (pen) v.scaledHandwritingSlop else -1, if (pen) v.scaledHandwritingGestureLineMargin else -1)
     }
     private var docked = false
     private val folds = dev.swiftmultiplatform.window.FoldingFeatures(this) { sendWindow() }
