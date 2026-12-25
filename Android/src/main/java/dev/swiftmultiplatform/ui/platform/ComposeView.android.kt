@@ -803,6 +803,9 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
             1 -> { imm.hideSoftInputFromWindow(windowToken, 0); if (!Bridge.hasField()) imm.restartInput(this) }
             2 -> { imm.updateSelection(this, a, b, c, d); updateExtractedText() }
             26 -> updateExtractedText()
+            27 -> if (Build.VERSION.SDK_INT >= 34) imm.prepareStylusHandwritingDelegation(this)
+            // Posted: the field's input connection has to be there.
+            28 -> if (Build.VERSION.SDK_INT >= 34) postOnAnimation { imm.acceptStylusHandwritingDelegation(this) }
             3 -> imm.restartInput(this)
             4 -> post { imm.showSoftInput(this, 0) }
             5 -> performHapticFeedback(android.view.HapticFeedbackConstants.TEXT_HANDLE_MOVE)
