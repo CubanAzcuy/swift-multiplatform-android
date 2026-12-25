@@ -47,6 +47,7 @@ import android.view.KeyEvent
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
 import android.view.inputmethod.InputMethodManager
+import dev.swiftmultiplatform.foundation.text.input.internal.LegacyCursorAnchorInfoController
 import dev.swiftmultiplatform.foundation.text.input.internal.*
 import dev.swiftmultiplatform.ui.text.android.selection.*
 import java.nio.ByteBuffer
@@ -211,7 +212,14 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
     private fun touchSettings(): IntArray {
         val v = android.view.ViewConfiguration.get(context); val pen = Build.VERSION.SDK_INT >= 34
         return intArrayOf(android.view.ViewConfiguration.getLongPressTimeout(), android.view.ViewConfiguration.getDoubleTapTimeout(), v.scaledTouchSlop,
-            v.scaledMaximumFlingVelocity, v.scaledMinimumFlingVelocity, if (pen) v.scaledHandwritingSlop else -1, if (pen) v.scaledHandwritingGestureLineMargin else -1)
+            v.scaledMaximumFlingVelocity, v.scaledMinimumFlingVelocity, if (pen) v.scaledHandwritingSlop else -1, if (pen) v.scaledHandwritingGestureLineMargin else -1,
+            fontWeightAdjustment())
+    }
+    /** AndroidFontResolveInterceptor's getFontWeightAdjustment: 0 before Android 12 or when not set. */
+    private fun fontWeightAdjustment(): Int {
+        if (Build.VERSION.SDK_INT < 31) return 0
+        val a = resources.configuration.fontWeightAdjustment
+        return if (a == android.content.res.Configuration.FONT_WEIGHT_ADJUSTMENT_UNDEFINED) 0 else a
     }
     private var docked = false
     private val folds = dev.swiftmultiplatform.window.FoldingFeatures(this) { sendWindow() }
@@ -220,6 +228,10 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
         override fun onInputDeviceAdded(id: Int) = sendWindow()
         override fun onInputDeviceRemoved(id: Int) = sendWindow()
         override fun onInputDeviceChanged(id: Int) = sendWindow()
+    }
+    /** BasicSecureTextField's observer: the "Show passwords" setting reaches Swift with the window. */
+    private val showPassword = object : android.database.ContentObserver(android.os.Handler(android.os.Looper.getMainLooper())) {
+        override fun onChange(selfChange: Boolean) = sendWindow()
     }
     /** material3's PrecisionPointer: real devices only, and a drawing tablet is no mouse. */
     private fun hasKeyboardAndMouse(): Boolean {
@@ -348,7 +360,7 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
 
     override fun dispatchDraw(canvas: Canvas) {
         if (!started) return
-        mine { drawContent(canvas) }
+        mine { drawContent(canvas); cursorAnchor.onDrawn() }
     }
     private fun drawContent(canvas: Canvas) {
         if (!wanted && animating.isNotEmpty()) stamp++
@@ -383,6 +395,7 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
     override fun onAttachedToWindow() {
         docked = dev.swiftmultiplatform.ui.adaptive.isDocked(context)
         super.onAttachedToWindow(); returned = true; inputManager.registerInputDeviceListener(inputDevices, null); viewTreeObserver.addOnTouchModeChangeListener(touchMode)
+        context.contentResolver.registerContentObserver(android.provider.Settings.System.getUriFor(android.provider.Settings.System.TEXT_SHOW_PASSWORD), false, showPassword)
         activity?.let { folds.start(it) }
         if (rootView.findFocus() == null) requestFocus()       // the first view in the window; a second one doesn't take it away
         if (hasWindowFocus() && lifecycle < 3) lifecycle = 3
@@ -760,6 +773,7 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
     /** As Compose's default ViewCompositionStrategy: the content ends with the window, unless a pooling container keeps the view. */
     override fun onDetachedFromWindow() {
         super.onDetachedFromWindow(); folds.stop(); textOverlays.hide(); magnifiers.hide(); if (started) mine { Bridge.backCancelled() }; updateBack(false); inputManager.unregisterInputDeviceListener(inputDevices); viewTreeObserver.removeOnTouchModeChangeListener(touchMode)
+        context.contentResolver.unregisterContentObserver(showPassword)
         if (!isWithinPoolingContainer) end()
     }
     private fun end() {
@@ -779,7 +793,8 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
     override fun onCheckIsTextEditor() = mine { Bridge.hasField() }
     override fun onCreateInputConnection(info: EditorInfo): InputConnection? = mine {
         if (!Bridge.hasField()) return@mine null
-        info.update(Bridge.imeText(), Bridge.imeState())
+        info.update(Bridge.imeText(), Bridge.imeState(), Bridge.editorStrings())
+        extractedTextMonitor = null; cursorAnchor.stop()
         StatelessInputConnection(this)
     }
     /** The numbers are Swift's ImeCall. */
@@ -787,7 +802,11 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
         when (what) {
             0 -> { if (!isFocused) requestFocus(); imm.restartInput(this) }
             1 -> { imm.hideSoftInputFromWindow(windowToken, 0); if (!Bridge.hasField()) imm.restartInput(this) }
-            2 -> imm.updateSelection(this, a, b, c, d)
+            2 -> { imm.updateSelection(this, a, b, c, d); updateExtractedText() }
+            26 -> updateExtractedText()
+            27 -> if (Build.VERSION.SDK_INT >= 34) imm.prepareStylusHandwritingDelegation(this)
+            // Posted: the field's input connection has to be there.
+            28 -> if (Build.VERSION.SDK_INT >= 34) postOnAnimation { imm.acceptStylusHandwritingDelegation(this) }
             3 -> imm.restartInput(this)
             4 -> post { imm.showSoftInput(this, 0) }
             5 -> performHapticFeedback(android.view.HapticFeedbackConstants.TEXT_HANDLE_MOVE)
@@ -814,6 +833,10 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
             19 -> if (Build.VERSION.SDK_INT >= 35) setContentSensitivity(if (a != 0) CONTENT_SENSITIVITY_SENSITIVE else CONTENT_SENSITIVITY_NOT_SENSITIVE)
         }
     }
+    /** The connection whose keyboard watches the extracted text, and its token. */
+    internal var extractedTextMonitor: Pair<StatelessInputConnection, Int>? = null
+    private fun updateExtractedText() { extractedTextMonitor?.let { imm.updateExtractedText(this, it.second, it.first.extractedText()) } }
+    internal val cursorAnchor = LegacyCursorAnchorInfoController(this)
     private var madeSecure = false
     private val keysDown = HashSet<Int>()
     private val deadKeys = dev.swiftmultiplatform.foundation.text.DeadKeyCombiner()

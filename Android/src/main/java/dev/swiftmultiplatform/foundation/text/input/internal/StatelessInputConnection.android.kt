@@ -13,8 +13,8 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-// From androidx.compose.foundation 1.12.1. Changed here: the session is Swift (`Bridge.imeEdit`); no handwriting gestures,
-// cursor anchor updates, styled composing text or rich content yet.
+// Modified for SwiftMultiplatform: the session is Swift (`Bridge.imeEdit`); no handwriting gestures or styled composing
+// text yet.
 package dev.swiftmultiplatform.foundation.text.input.internal
 
 import android.os.Bundle
@@ -38,7 +38,11 @@ class StatelessInputConnection(private val view: ComposeView) : InputConnection 
 
     override fun beginBatchEdit() = open && edit(8)
     override fun endBatchEdit() = open && edit(9)
-    override fun closeConnection() { if (open) edit(10); closed = true }
+    override fun closeConnection() {
+        if (open) edit(10); closed = true
+        if (view.extractedTextMonitor?.first === this) view.extractedTextMonitor = null
+        view.cursorAnchor.stop()
+    }
 
     override fun commitText(text: CharSequence?, newCursorPosition: Int): Boolean { if (!open) return false; if (text != null) edit(1, newCursorPosition, 0, text.toString()); return true }
     override fun setComposingRegion(start: Int, end: Int): Boolean { if (!open) return false; edit(2, start, end); return true }
@@ -52,9 +56,18 @@ class StatelessInputConnection(private val view: ComposeView) : InputConnection 
     override fun getTextBeforeCursor(maxChars: Int, flags: Int): CharSequence? { if (!open) return null; val s = state; return text.substring(maxOf(0, s.selMin - maxChars), s.selMin) }
     override fun getTextAfterCursor(maxChars: Int, flags: Int): CharSequence? { if (!open) return null; val s = state; val t = text; return t.substring(s.selMax, minOf(t.length.toLong(), s.selMax.toLong() + maxChars).toInt()) }
     override fun getSelectedText(flags: Int): CharSequence? { if (!open) return null; val s = state; return if (s.selMin == s.selMax) null else text.substring(s.selMin, s.selMax) }
-    override fun requestCursorUpdates(cursorUpdateMode: Int) = true
+    override fun requestCursorUpdates(cursorUpdateMode: Int): Boolean {
+        if (!open) return false
+        view.cursorAnchor.requestUpdate(cursorUpdateMode)
+        return true
+    }
     override fun getExtractedText(request: ExtractedTextRequest?, flags: Int): ExtractedText? {
         if (!open) return null
+        if (flags and InputConnection.GET_EXTRACTED_TEXT_MONITOR != 0) view.extractedTextMonitor = this to (request?.token ?: 0)
+        return extractedText()
+    }
+    /** Also what a keyboard that watches hears after a change. */
+    internal fun extractedText(): ExtractedText {
         val s = state; val t = text
         return ExtractedText().apply {
             text = t; startOffset = 0; partialEndOffset = t.length; partialStartOffset = -1     // -1 means full text
@@ -82,5 +95,16 @@ class StatelessInputConnection(private val view: ComposeView) : InputConnection 
     override fun clearMetaKeyStates(states: Int) = false
     override fun reportFullscreenMode(enabled: Boolean) = false
     override fun performPrivateCommand(action: String?, data: Bundle?) = true
-    override fun commitContent(inputContentInfo: InputContentInfo, flags: Int, opts: Bundle?) = false
+    override fun commitContent(inputContentInfo: InputContentInfo, flags: Int, opts: Bundle?): Boolean {
+        if (!open) return false
+        if (flags and InputConnection.INPUT_CONTENT_GRANT_READ_URI_PERMISSION != 0) {
+            try { inputContentInfo.requestPermission() } catch (e: Exception) {
+                android.util.Log.w("RecordingIC", "Can't insert content from IME; requestPermission() failed, $e")
+                return false
+            }
+        }
+        val description = inputContentInfo.description
+        val clip = android.content.ClipData(description, android.content.ClipData.Item(inputContentInfo.contentUri))
+        return Bridge.on(view) { Bridge.commitContent(dev.swiftmultiplatform.ui.platform.ClipDatas.encode(description, clip)) }
+    }
 }

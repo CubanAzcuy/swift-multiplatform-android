@@ -2,7 +2,7 @@ package dev.swiftmultiplatform
 
 // The calls between Kotlin and Swift. Swift's half is ComposeView.jni.android.swift.
 
-import dev.swiftmultiplatform.ui.text.android.style.LineHeightStyleSpan
+import dev.swiftmultiplatform.ui.text.android.style.*
 import dev.swiftmultiplatform.foundation.text.selection.AndroidTextFieldOverlays
 import dev.swiftmultiplatform.ui.graphics.AndroidImageBitmaps
 
@@ -133,6 +133,10 @@ object Bridge {
     /** 1 text, 2 hand, 3 crosshair, 0 nothing special. */
     @JvmStatic external fun pointerIcon(x: Float, y: Float): Int
     @JvmStatic external fun imeEdit(op: Int, a: Int, b: Int, text: String?): Boolean
+    /** Leaves what a CursorAnchorInfo is built from in [words]; returns how many words. */
+    @JvmStatic external fun cursorAnchor(): Int
+    /** Content from the keyboard that is not text, as ClipDatas' string. */
+    @JvmStatic external fun commitContent(clip: String): Boolean
     @JvmStatic private external fun imeField(what: Int): String?
     @JvmStatic external fun key(code: Int, meta: Int, unicode: Int, down: Boolean): Boolean
     /** The focused field's text as shown, and its selection and options (null when no field is focused). */
@@ -142,6 +146,8 @@ object Bridge {
     fun imeState(): ImeState { imeField(1); return ImeState(words) }
     /** The app's own items for the menu over selected text. */
     fun textMenuItems(): List<String> = imeField(3)?.takeIf { it.isNotEmpty() }?.split('\n') ?: emptyList()
+    /** EditorInfo's private options, hint locales and whether content is taken. */
+    fun editorStrings(): List<String> = imeField(4)?.split('\u001F') ?: emptyList()
     fun hasField() = fieldId() != 0
     /** Which field has the focus; 0 for none. */
     @JvmStatic external fun fieldId(): Int
@@ -178,11 +184,17 @@ object Bridge {
     /** As Compose's PlatformSelectionBehaviorsImpl: TextClassifier may not run on the main thread. */
     @JvmStatic fun suggestSelection(text: String, start: Int, end: Int) {
         val h = host ?: return
+        // PlatformSelectionBehaviorsImpl: text in a field or not; 300 ms to make the classifier and 200 for its answer.
+        val type = if (hasField()) android.view.textclassifier.TextClassifier.WIDGET_TYPE_EDITTEXT else android.view.textclassifier.TextClassifier.WIDGET_TYPE_TEXTVIEW
         classifying.execute {
             val r = runCatching {
                 val m = h.context.getSystemService(android.view.textclassifier.TextClassificationManager::class.java)
-                val s = m.createTextClassificationSession(android.view.textclassifier.TextClassificationContext.Builder(h.context.packageName, android.view.textclassifier.TextClassifier.WIDGET_TYPE_EDITTEXT).build())
-                s.suggestSelection(android.view.textclassifier.TextSelection.Request.Builder(text, start, end).setDefaultLocales(android.os.LocaleList.getDefault()).build()).also { s.destroy() }
+                val began = android.os.SystemClock.uptimeMillis()
+                val s = m.createTextClassificationSession(android.view.textclassifier.TextClassificationContext.Builder(h.context.packageName, type).build())
+                val made = android.os.SystemClock.uptimeMillis()
+                val answer = s.suggestSelection(android.view.textclassifier.TextSelection.Request.Builder(text, start, end).setDefaultLocales(android.os.LocaleList.getDefault()).build())
+                s.destroy()
+                answer.takeIf { made - began <= 300 && android.os.SystemClock.uptimeMillis() - made <= 200 }
             }.getOrNull() ?: return@execute
             h.post { if (h.started) on(h) { suggested(r.selectionStartIndex, r.selectionEndIndex) } }
         }
@@ -259,6 +271,7 @@ object Bridge {
     @JvmStatic fun string(name: String): String? {
         // "android:copy" is one of the system's own.
         val system = name.startsWith("android:")
+        if (name == "locales:") return android.os.LocaleList.getDefault().toLanguageTags()
         if (name.startsWith("res:")) return dev.swiftmultiplatform.ui.res.answerResource(context(), name.substring(4))
         if (name.startsWith("calendar:")) return dev.swiftmultiplatform.material3.internal.CalendarModelImpl.answer(context(), name.substring(9))
         val c = context(); val id = c.resources.getIdentifier(if (system) name.substring(8) else name, "string", if (system) "android" else c.packageName)
@@ -311,7 +324,6 @@ object Bridge {
     /** Swift wrote what to show around the focused field into the shared buffer. */
     @JvmStatic fun overlays() { host?.textOverlays?.update(words) }
 
-    /** Same span classes as Compose. Swift wrote nine words for each span into [text]. */
     /** Text sizes follow the font size the user chose, by Android's own rule (from Android 14 large text grows less). */
     /** LocalDensity's font scale for the text being measured, or 0 for the user's setting. */
     private var textFontScale = 0f
@@ -322,18 +334,72 @@ object Bridge {
         if (textFontScale > 0f) { scaledMetrics.setTo(m); scaledMetrics.scaledDensity = m.density * textFontScale; m = scaledMetrics }
         @Suppress("DEPRECATION") return if (m.scaledDensity == m.density) px else android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_SP, px / m.density, m)
     }
-    private fun styled(plain: String, count: Int): SpannableString {
+    /** droidExtra's words, after the span words: the paragraph's header, then records. */
+    private class Extra(private val at: Int, private val words: java.nio.IntBuffer) {
+        val size = words.get(at)
+        operator fun get(i: Int) = words.get(at + 1 + i)
+        fun float(i: Int) = Float.fromBits(get(i))
+        /** Where each record starts: kind, start, end, values. */
+        val records: IntArray = run {
+            val out = ArrayList<Int>()
+            var i = HEADER
+            while (i < size) {
+                out.add(i)
+                i += 3 + when (get(i)) { 1 -> 2; 2, 6 -> 1; 3 -> 4; 4, 5 -> 1 + get(i + 3); else -> 5 }
+            }
+            out.toIntArray()
+        }
+        fun string(i: Int) = String(CharArray(get(i)) { get(i + 1 + it).toChar() })
+        val ellipsis: TextUtils.TruncateAt? get() = when (get(0)) { 1 -> TextUtils.TruncateAt.END; 2 -> TextUtils.TruncateAt.START; 3 -> TextUtils.TruncateAt.MIDDLE; else -> null }
+        val direction get() = when (get(1)) {
+            0 -> TextDirectionHeuristics.LTR; 1 -> TextDirectionHeuristics.RTL
+            3 -> TextDirectionHeuristics.FIRSTSTRONG_RTL; else -> TextDirectionHeuristics.FIRSTSTRONG_LTR
+        }
+        val hyphenate get() = get(2) != 0
+        val maxHeight get() = get(10)
+        companion object { const val HEADER = 11 }
+    }
+    /** The base style's records that belong to the paint (their end is -1). */
+    private fun applyToPaint(p: TextPaint, e: Extra) {
+        for (r in e.records) {
+            if (e[r + 2] >= 0) continue
+            when (e[r]) {
+                3 -> p.setShadowLayer(correctBlurRadius(e.float(r + 6)), e.float(r + 4), e.float(r + 5), e[r + 3])
+                4 -> p.fontFeatureSettings = e.string(r + 3)
+                5 -> p.textLocales = android.os.LocaleList.forLanguageTags(e.string(r + 3))
+            }
+        }
+    }
+    /** Same span classes as Compose: nine words for each span, and droidExtra's records. */
+    private fun styled(plain: String, count: Int, e: Extra): SpannableString {
         val s = SpannableString(plain)
-        for (k in 0 until count) {
+        fun set(x: Any, a: Int, b: Int) { if (a >= 0 && a < b && b <= plain.length) s.setSpan(x, a, b, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE) }
+        fun span(k: Int) {
             val o = k * 9; val a = words.get(o); val b = minOf(words.get(o + 1), plain.length); val has = words.get(o + 2)
-            if (a >= b) continue
-            fun set(x: Any) = s.setSpan(x, a, b, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-            if (has and 1 != 0) set(ForegroundColorSpan(words.get(o + 3)))
-            if (has and 2 != 0) set(BackgroundColorSpan(words.get(o + 4)))
-            if (has and 4 != 0) set(AbsoluteSizeSpan(Math.round(sp(Float.fromBits(words.get(o + 5))))))
-            if (has and 8 != 0) set(FaceSpan(typeface(words.get(o + 8), words.get(o + 6), words.get(o + 7) != 0)))
-            if (has and 16 != 0) set(UnderlineSpan())
-            if (has and 32 != 0) set(StrikethroughSpan())
+            if (has and 1 != 0) set(ForegroundColorSpan(words.get(o + 3)), a, b)
+            if (has and 2 != 0) set(BackgroundColorSpan(words.get(o + 4)), a, b)
+            if (has and 4 != 0) set(AbsoluteSizeSpan(Math.round(sp(Float.fromBits(words.get(o + 5))))), a, b)
+            if (has and 8 != 0) set(FaceSpan(typeface(words.get(o + 8), words.get(o + 6), words.get(o + 7) != 0)), a, b)
+            if (has and 16 != 0) set(UnderlineSpan(), a, b)
+            if (has and 32 != 0) set(StrikethroughSpan(), a, b)
+        }
+        // Typefaces first, then what reads their metrics (the baseline shift), then the rest; letter spacing needs the final sizes.
+        for (k in 0 until count) if (words.get(k * 9 + 2) == 8) span(k)
+        for (r in e.records) if (e[r] == 2) set(BaselineShiftSpan(e.float(r + 3)), e[r + 1], e[r + 2])
+        for (k in 0 until count) if (words.get(k * 9 + 2) != 8) span(k)
+        for (r in e.records) {
+            val a = e[r + 1]; val b = e[r + 2]
+            when (e[r]) {
+                3 -> set(ShadowSpan(e[r + 3], e.float(r + 4), e.float(r + 5), e.float(r + 6)), a, b)
+                4 -> set(FontFeatureSpan(e.string(r + 3)), a, b)
+                5 -> set(LocaleSpan(android.os.LocaleList.forLanguageTags(e.string(r + 3))), a, b)
+                6 -> set(RelativeSizeSpan(e.float(r + 3)), a, b)
+                7 -> set(PlaceholderSpan(if (e[r + 4] != 0) e.float(r + 3) else sp(e.float(r + 3)), e[r + 4] != 0,
+                    if (e[r + 6] != 0) e.float(r + 5) else sp(e.float(r + 5)), e[r + 6] != 0, e[r + 7]), a, b)
+            }
+        }
+        for (r in e.records) if (e[r] == 1) {
+            set(if (e[r + 3] != 0) LetterSpacingSpanEm(e.float(r + 4)) else LetterSpacingSpanPx(sp(e.float(r + 4))), e[r + 1], e[r + 2])
         }
         return s
     }
@@ -347,8 +413,10 @@ object Bridge {
         }
         return Typeface.create(family, weight, italic)
     }
+    /** One face to a line, the first that loads; none: the default. */
+    private fun load(spec: String): Typeface = spec.split('\n').firstNotNullOfOrNull { face(it) } ?: Typeface.DEFAULT
     /** A file, a font resource of the app, a file in its assets, or else a family Android knows (cursive, sans-serif-medium). */
-    private fun load(spec: String): Typeface {
+    private fun face(spec: String): Typeface? {
         val (name, settings) = spec.split('\t', limit = 2).let { it[0] to it.getOrElse(1) { "" } }
         val c = context()
         fun built(b: Typeface.Builder) = b.apply { if (settings.isNotEmpty()) setFontVariationSettings(settings) }.build()
@@ -358,59 +426,107 @@ object Bridge {
             if (res != 0) return@runCatching c.resources.getFont(res)
             listOf(name, "fonts/$name", "$name.ttf", "fonts/$name.ttf", "$name.otf", "fonts/$name.otf").firstNotNullOfOrNull { path ->
                 runCatching { c.assets.open(path).close(); built(Typeface.Builder(c.assets, path)) }.getOrNull()
-            } ?: Typeface.create(name, Typeface.NORMAL)
-        }.getOrNull() ?: Typeface.DEFAULT
+            } ?: Typeface.create(name, Typeface.NORMAL).takeIf { it != Typeface.DEFAULT || name == "sans-serif" }
+        }.getOrNull()
     }
     private class FaceSpan(val face: Typeface) : MetricAffectingSpan() {
         override fun updateDrawState(p: TextPaint) { p.typeface = face }
         override fun updateMeasureState(p: TextPaint) { p.typeface = face }
     }
 
-    /** 2 left, 3 right, 4 centre, 5 justified, 6 end: as wide as the text, within the limits, and aligned in that. */
-    private fun aligned(s: CharSequence, p: TextPaint, least: Int, most: Int, maxLines: Int, ellipsis: Boolean, align: Int): Layout {
+    /** StaticLayoutFactory's settings, from the paragraph's header. */
+    private fun builder(s: CharSequence, p: TextPaint, w: Int, maxLines: Int, e: Extra): StaticLayout.Builder {
+        val b = StaticLayout.Builder.obtain(s, 0, s.length, p, w).setIncludePad(false).setUseLineSpacingFromFallbacks(true).setMaxLines(maxLines)
+        b.setTextDirection(e.direction)
+        b.setHyphenationFrequency(when {
+            !e.hyphenate -> Layout.HYPHENATION_FREQUENCY_NONE
+            Build.VERSION.SDK_INT >= 33 -> Layout.HYPHENATION_FREQUENCY_FULL_FAST
+            else -> Layout.HYPHENATION_FREQUENCY_NORMAL
+        })
+        b.setBreakStrategy(e[3])     // LineBreaker.BREAK_STRATEGY_SIMPLE, HIGH_QUALITY, BALANCED are 0, 1, 2
+        if (Build.VERSION.SDK_INT >= 33) {
+            b.setLineBreakConfig(android.graphics.text.LineBreakConfig.Builder().setLineBreakStyle(e[4]).setLineBreakWordStyle(e[5]).build())
+        }
+        e.ellipsis?.let { b.setEllipsize(it) }
+        return b
+    }
+    /** 2 left, 3 right, 4 centre, 5 justified, 6 end, else start: as wide as the text, within the limits, and aligned in that. */
+    private fun aligned(s: CharSequence, p: TextPaint, least: Int, most: Int, maxLines: Int, e: Extra, align: Int): Layout {
         val wanted = maxOf(ceil(Layout.getDesiredWidth(s, p)).toInt() + spaced(s, p), least)
-        val b = StaticLayout.Builder.obtain(s, 0, s.length, p, if (most >= 0) minOf(wanted, most) else wanted).setIncludePad(false).setUseLineSpacingFromFallbacks(true).setMaxLines(maxLines)
+        val b = builder(s, p, if (most >= 0) minOf(wanted, most) else wanted, maxLines, e)
         fun named(n: String) = Layout.Alignment.entries.firstOrNull { it.name == n } ?: Layout.Alignment.ALIGN_NORMAL
         b.setAlignment(when (align) { 2 -> named("ALIGN_LEFT"); 3 -> named("ALIGN_RIGHT"); 4 -> Layout.Alignment.ALIGN_CENTER; 6 -> Layout.Alignment.ALIGN_OPPOSITE; else -> Layout.Alignment.ALIGN_NORMAL })
         if (align == 5) b.setJustificationMode(Layout.JUSTIFICATION_MODE_INTER_WORD)
-        if (ellipsis) b.setEllipsize(TextUtils.TruncateAt.END)
         return b.build()
     }
     /** Compose gives letter-spaced text half a pixel more, which ends up as a whole one (LayoutIntrinsics' shouldIncreaseMaxIntrinsic). */
     private fun spaced(s: CharSequence, p: TextPaint) = if (p.letterSpacing != 0f && s.isNotEmpty()) 1 else 0
-    private fun staticLayout(s: CharSequence, p: TextPaint, w: Int, maxLines: Int, ellipsis: Boolean): Layout {
-        val b = StaticLayout.Builder.obtain(s, 0, s.length, p, w).setIncludePad(false).setUseLineSpacingFromFallbacks(true).setMaxLines(maxLines)
-        if (ellipsis) b.setEllipsize(TextUtils.TruncateAt.END)
-        return b.build()
-    }
     /** Swift asks for a paragraph; Android shapes and measures it. The result goes back through [text]. */
     @JvmStatic fun measureText(plain: String, size: Float, weight: Int, italic: Boolean, width: Int, maxLines: Int, ellipsis: Boolean, face: Int, spans: Int, minWidth: Int, letterSpacing: Float, lineHeight: Float, look: Int, fontScale: Float): Int {
         textFontScale = fontScale
+        val e = Extra(spans * 9, words)
         val p = TextPaint(Paint.ANTI_ALIAS_FLAG)
         p.textSize = sp(size)
         p.typeface = typeface(face, weight, italic)
         // Letter spacing is a part of the font size; `look` has the rest of the paragraph's style, see paragraphLook in Swift.
         if (letterSpacing != 0f) p.letterSpacing = if (look and 16 != 0) letterSpacing else sp(letterSpacing) / p.textSize
         p.isUnderlineText = look and 32 != 0; p.isStrikeThruText = look and 64 != 0
+        applyToPaint(p, e)
+        // TextIndent: both given and not both zero.
+        val em = e[8]
+        fun indent(i: Int, bit: Int) = e.float(i).let { if (it == 0f) 0f else if (em and bit != 0) it * p.textSize else sp(it) }
+        val first = indent(6, 1); val rest = indent(7, 2)
+        val styles = spans != 0 || lineHeight != 0f || first != 0f || rest != 0f || e.records.any { e[it + 2] >= 0 }
         var span: LineHeightStyleSpan? = null
-        val s = if (spans == 0 && lineHeight == 0f) plain else styled(plain, spans).also {
+        val s = if (!styles) plain else styled(plain, spans, e).also {
+            if (first != 0f || rest != 0f) it.setSpan(LeadingMarginSpan.Standard(ceil(first).toInt(), ceil(rest).toInt()), 0, plain.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
             if (lineHeight == 0f) return@also
             val h = if (p.textSize == size) lineHeight else lineHeight / size * p.textSize        // in proportion, as resolveLineHeightInPx
             val end = if (plain.isEmpty() || plain.last() == '\n') plain.length + 1 else plain.length
-            span = LineHeightStyleSpan(h, 0, end, look and 1 != 0, look and 2 != 0, floatArrayOf(0f, 0.5f, -1f, 1f)[look shr 2 and 3])
+            span = LineHeightStyleSpan(h, 0, end, look and 1 != 0, look and 2 != 0, floatArrayOf(0f, 0.5f, -1f, 1f)[look shr 2 and 3], e[9])
             it.setSpan(span, 0, plain.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         }
+        var laid = lay(s, p, width, maxLines, minWidth, look, e)
+        var text: CharSequence = s
+        // Before Android 15 the letter spacing stays on the characters that start and middle ellipsis leave out.
+        if (Build.VERSION.SDK_INT < 35 && p.letterSpacing != 0f && e[0] >= 2 && laid.first.getEllipsisCount(0) > 0) {
+            val before = laid.first.getEllipsisStart(0); val after = before + laid.first.getEllipsisCount(0)
+            text = TextUtils.concat(s.subSequence(0, before), "\u2026", s.subSequence(after, s.length))
+            laid = lay(text, p, width, maxLines, minWidth, look, e)
+        }
+        // An end ellipsis also cuts where the height does.
+        val most = e.maxHeight
+        if (most >= 0 && maxLines > 1 && laid.first.height > most) {
+            var fit = 0
+            while (fit < laid.first.lineCount && laid.first.getLineBottom(fit) <= most) fit++
+            if (fit != maxLines) {
+                val l = lay(text, p, width, maxOf(fit, 1), minWidth, look, e)
+                return keep(l.first, text, p, width, l.second, span, maxOf(fit, 1))
+            }
+        }
+        return keep(laid.first, text, p, width, laid.second, span, maxLines)
+    }
+    /** The layout, and whether it is as wide as it was made (aligned in that width). */
+    private fun lay(s: CharSequence, p: TextPaint, width: Int, maxLines: Int, minWidth: Int, look: Int, e: Extra): Pair<Layout, Boolean> {
         val align = look shr 8 and 7
-        if (align > 1) return keep(aligned(s, p, minWidth, width, maxLines, ellipsis, align), s, p, width, true, span, maxLines)
+        val direction = e.direction
+        // A right-to-left paragraph starts at the right: it needs the width the text will have.
+        val rightToLeft = e[1] != 0 && (direction.isRtl(s, 0, s.length) || TextDirectionHeuristics.ANYRTL_LTR.isRtl(s, 0, s.length))
+        if (align > 1 || rightToLeft) return aligned(s, p, minWidth, width, maxLines, e, align) to true
         // As Compose's TextLayout: text that is one simple line gets a BoringLayout, whose line is a whole number of pixels wide.
-        val boring = if (android.os.Build.VERSION.SDK_INT >= 33) BoringLayout.isBoring(s, p, TextDirectionHeuristics.FIRSTSTRONG_LTR, true, null) else BoringLayout.isBoring(s, p)
+        // A baseline shift needs StaticLayout, and right-to-left text is never simple.
+        val shifted = s is Spanned && s.nextSpanTransition(-1, s.length, BaselineShiftSpan::class.java) < s.length
+        val indented = s is Spanned && s.getSpans(0, s.length, LeadingMarginSpan::class.java).isNotEmpty()
+        val boring = if (shifted || indented) null
+            else if (Build.VERSION.SDK_INT >= 33) BoringLayout.isBoring(s, p, direction, true, null)
+            else if (direction.isRtl(s, 0, s.length)) null else BoringLayout.isBoring(s, p)
         val w = if (width >= 0) width else boring?.width ?: (ceil(Layout.getDesiredWidth(s, p)).toInt() + 1)
         val l = if (boring != null && boring.width <= w) {
-            val cut = if (ellipsis) TextUtils.TruncateAt.END else null
-            if (android.os.Build.VERSION.SDK_INT >= 33) BoringLayout(s, p, w, Layout.Alignment.ALIGN_NORMAL, 1f, 0f, boring, false, cut, w, true)
+            val cut = e.ellipsis
+            if (Build.VERSION.SDK_INT >= 33) BoringLayout(s, p, w, Layout.Alignment.ALIGN_NORMAL, 1f, 0f, boring, false, cut, w, true)
             else BoringLayout(s, p, w, Layout.Alignment.ALIGN_NORMAL, 1f, 0f, boring, false, cut, w)
-        } else staticLayout(s, p, w, maxLines, ellipsis)
-        return keep(l, s, p, width, false, span, maxLines)
+        } else builder(s, p, w, maxLines, e).build()
+        return l to false
     }
     /** How far down a text starts, where that isn't 0. */
     val tops = android.util.SparseIntArray()
@@ -424,11 +540,13 @@ object Bridge {
         var max = 0f
         words.put(0, n); words.put(2, if (n < l.lineCount || n > 0 && l.getEllipsisCount(n - 1) > 0) 1 else 0)
         for (i in 0 until n) {
-            val o = 3 + i * 7; val lw = l.getLineWidth(i); max = maxOf(max, lw)
+            val o = 3 + i * 8; val lw = l.getLineWidth(i); max = maxOf(max, lw)
             words.put(o, l.getLineLeft(i).toRawBits()); words.put(o + 1, lw.toRawBits()); words.put(o + 2, (l.getLineTop(i) + if (i == 0) 0 else top).toFloat().toRawBits())
             words.put(o + 3, (l.getLineBaseline(i) + top).toFloat().toRawBits()); words.put(o + 4, (l.getLineBottom(i) + top + if (i == n - 1) span?.bottomPadding ?: 0 else 0).toFloat().toRawBits())
             words.put(o + 5, l.getLineStart(i)); words.put(o + 6, l.getLineEnd(i))
+            words.put(o + 7, (if (l.getEllipsisCount(i) > 0) 1 else 0) or (if (l.getParagraphDirection(i) < 0) 2 else 0))
         }
+        placeholders(l, n, top, 3 + n * 8)
         // As wide as Compose makes it: text that had to wrap, or was cut, takes the width it was given.
         if (whole) max = l.width.toFloat() else if (width >= 0 && n > 0) {
             val wrapped = (0 until l.lineCount - 1).any { val e = l.getLineEnd(it); e > 0 && s[e - 1] != '\n' }
@@ -438,5 +556,39 @@ object Bridge {
         words.put(1, max.toRawBits())
         layouts.put(nextText, l)
         return nextText++
+    }
+    /** AndroidParagraph.placeholderRects, left in [words] from [at]: how many, then (shown, left, top, right, bottom) each. */
+    private fun placeholders(l: Layout, lines: Int, top: Int, at: Int) {
+        val s = l.text as? Spanned
+        val all = s?.getSpans(0, s.length, PlaceholderSpan::class.java)?.sortedBy { s.getSpanStart(it) } ?: emptyList()
+        val count = minOf(all.size, (words.capacity() - at - 1) / 5)
+        words.put(at, count)
+        for (i in 0 until count) {
+            val span = all[i]; val o = at + 1 + i * 5
+            val start = s!!.getSpanStart(span); val end = s.getSpanEnd(span)
+            val line = l.getLineForOffset(start)
+            val cut = line >= lines || l.getEllipsisCount(line) > 0 && end > l.getLineStart(line) + l.getEllipsisStart(line) || end > l.getLineEnd(line)
+            words.put(o, if (cut) 0 else 1)
+            if (cut) continue
+            val ltrLine = l.getParagraphDirection(line) == Layout.DIR_LEFT_TO_RIGHT
+            val rtlChar = l.isRtlCharAt(start)
+            val x = if (ltrLine != rtlChar) l.getPrimaryHorizontal(start) else l.getSecondaryHorizontal(start)
+            val left = if (rtlChar) x - span.widthPx else x
+            val lineTop = l.getLineTop(line) + if (line == 0) 0 else top
+            val lineBottom = l.getLineBottom(line) + top
+            val baseline = l.getLineBaseline(line) + top
+            val m = span.fontMetrics
+            val y: Int = when (span.verticalAlign) {
+                PlaceholderSpan.ALIGN_ABOVE_BASELINE -> baseline - span.heightPx
+                PlaceholderSpan.ALIGN_TOP -> lineTop
+                PlaceholderSpan.ALIGN_BOTTOM -> lineBottom - span.heightPx
+                PlaceholderSpan.ALIGN_CENTER -> (lineTop + lineBottom - span.heightPx) / 2
+                PlaceholderSpan.ALIGN_TEXT_TOP -> m.ascent + baseline
+                PlaceholderSpan.ALIGN_TEXT_BOTTOM -> m.descent + baseline - span.heightPx
+                else -> (m.ascent + m.descent - span.heightPx) / 2 + baseline
+            }
+            words.put(o + 1, left.toRawBits()); words.put(o + 2, y.toFloat().toRawBits())
+            words.put(o + 3, (left + span.widthPx).toRawBits()); words.put(o + 4, (y + span.heightPx).toFloat().toRawBits())
+        }
     }
 }
