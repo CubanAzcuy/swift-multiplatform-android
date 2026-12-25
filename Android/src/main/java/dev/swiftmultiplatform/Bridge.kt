@@ -110,6 +110,7 @@ object Bridge {
     @JvmStatic external fun measure(minWidth: Int, maxWidth: Int, minHeight: Int, maxHeight: Int): Long
     /** Reads what [writeWords] left: InsetsListener's numbers. */
     @JvmStatic external fun insets()
+    @JvmStatic external fun dialogInsets()
     fun writeWords(v: IntArray) { for (i in v.indices) words.put(i, v[i]) }
     @JvmStatic external fun lifecycle(to: Int)
     /** onTrimMemory: Swift drops what it can read again. */

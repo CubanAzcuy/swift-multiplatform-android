@@ -487,8 +487,9 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
     private val insetsListener = InsetsListener(this)
     /** While a dialog has a window of its own, the insets are that window's: it is the one the keyboard comes up in. */
     internal fun sendInsets(values: IntArray, from: View = this) {
-        if (!started || windows.dialog.let { it != null && it !== from }) return
-        mine { Bridge.writeWords(values); Bridge.insets() }
+        // A dialog's window has insets of its own, for its content; of several the one in front.
+        if (!started || from !== this && from !== windows.dialog) return
+        mine { Bridge.writeWords(values); if (from === this) Bridge.insets() else Bridge.dialogInsets() }
     }
     /** The last dialog's window is gone. */
     internal fun insetsBack() { insetsListener.send(); requestApplyInsets() }
