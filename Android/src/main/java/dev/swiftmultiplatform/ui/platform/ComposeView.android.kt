@@ -84,6 +84,7 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
         if (name == screen) return
         screen = name; savedState = null
         if (started) { end(); savedState = null; requestLayout() }
+        if (composeViewContext?.view?.isAttachedToWindow == true) createComposition()
     }
     /** Ends the content here; it starts again at the next layout. */
     fun disposeComposition() = end()
@@ -92,10 +93,50 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
         set(value) { field = value; if (started) mine { Bridge.showLayoutBounds(value) } }
     /** AbstractComposeView.createComposition: composes now rather than at the first measure or layout. */
     fun createComposition() {
-        check(isAttachedToWindow) { "createComposition requires the View to be attached to a window" }
+        check(isAttachedToWindow || composeViewContext?.view?.isAttachedToWindow == true) {
+            "createComposition requires a previous call to createComposition(ComposeViewContext), or the View to be attached to a window"
+        }
         if (started) return
         val m = resources.displayMetrics
-        start(if (width > 0) width else m.widthPixels, if (height > 0) height else m.heightPixels)
+        val near = composeViewContext?.view
+        start(if (width > 0) width else near?.width?.takeIf { it > 0 } ?: m.widthPixels,
+            if (height > 0) height else near?.height?.takeIf { it > 0 } ?: m.heightPixels)
+        // Without a window the view has no frames of its own: the window's recomposer sends them.
+        if (!isAttachedToWindow) mine { Bridge.detached(true) }
+    }
+    /** Composes before the view is attached, with what [composeViewContext] gives. */
+    fun createComposition(composeViewContext: ComposeViewContext) {
+        check(composeViewContext.view.isAttachedToWindow) { "createComposition requires the ComposeViewContext's view to be attached to a window." }
+        if (this.composeViewContext !== composeViewContext) {
+            end()
+            this.composeViewContext = composeViewContext
+            treeState.given = composeViewContext.savedStateRegistryOwner
+            treeLifecycle.attach(activity, composeViewContext.lifecycleOwner)
+        }
+        createComposition()
+    }
+    internal var composeViewContext: ComposeViewContext? = null
+        private set
+    /** The window recomposer the content composes with, or a context's number; 0 in an `AndroidView` or without either. */
+    private var parentNumber = 0
+    /** AbstractComposeView.resolveParentCompositionContext: the `AndroidView` around it, the view tree's context, the window's. */
+    private fun parentOfContent(): Pair<ViewHolder?, CompositionContext?> {
+        composeViewContext?.givenContext?.let { return null to it }
+        // With a ComposeViewContext the parent is found from its view.
+        val from = composeViewContext?.view ?: this
+        var v: View? = from
+        while (v != null) {
+            if (v is ViewHolder) return v to null
+            v.compositionContext?.let { return null to it }
+            v = v.parent as? View
+        }
+        return null to if (from.isAttachedToWindow) from.windowRecomposer else null
+    }
+    /** Tells Swift, before `start` or `rejoin`, what the content's parent is. */
+    private fun tellParent(holder: ViewHolder?, context: CompositionContext?) {
+        parentNumber = context?.number ?: 0
+        if (holder != null) Bridge.parentComposition(holder.viewId, holder.host.number)
+        else if (context != null) Bridge.treeComposition(context.number)
     }
     /** Whether there is a composition, as AbstractComposeView.hasComposition. */
     val hasComposition: Boolean get() = started
@@ -291,7 +332,12 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
         }
         return other ?: super.focusSearch(focused, direction)
     }
-    fun swiftWantsFrame() { if (!wanted) { wanted = true; if (!holding) frames.schedule() } }
+    fun swiftWantsFrame() {
+        val tick = WindowRecomposer.ticking
+        // Asked while the window's recomposer composes: drawn in this frame. Popups' windows would draw before it.
+        if (tick != 0L && !holding && isShown && width > 0 && height > 0 && windows.isEmpty) { wanted = true; frames.at(tick); invalidate() }
+        else if (!wanted) { wanted = true; if (!holding) frames.schedule() }
+    }
     private val frames = AndroidUiFrameClock(this, { !windows.isEmpty }) { if (started && lifecycle >= 2 && isAttachedToWindow && wanted && !holding) mine { runFrame() } }
 
     /** Some side is measured by the content: Swift keeps the constraints, and asks for a new layout when the size changes. */
@@ -331,11 +377,10 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
         started = true; Bridge.started(this)
         mine {
             writeWindow(w, h); val tree = treeState.restore()
-            val models = ViewModelNumber.of(this@ComposeView) ?: activity?.let { ActivityStores.of(it) } ?: 0
-            // Inside an AndroidView the content takes what is provided around that (WindowRecomposer's parent in the view tree).
-            var above = parent
-            while (above != null && above !is ViewHolder) above = above.parent
-            (above as? ViewHolder)?.let { Bridge.parentComposition(it.viewId) }
+            val models = ViewModelNumber.of(this@ComposeView, composeViewContext?.viewModelStoreOwner) ?: activity?.let { ActivityStores.of(it) } ?: 0
+            // Inside an AndroidView the content takes what is provided around that; else what the view tree names.
+            val (holder, context) = parentOfContent()
+            tellParent(holder, context)
             Bridge.start(number, screen, models, Bridge.text, savedState ?: tree); savedState = null
             Bridge.lifecycle(lifecycle); insetsListener.send(); updatePosition(true)
             contentCapture?.setStarted(lifecycle >= 2)
@@ -653,12 +698,20 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
         context.contentResolver.registerContentObserver(android.provider.Settings.System.getUriFor(android.provider.Settings.System.TEXT_SHOW_PASSWORD), false, showPassword)
         if (Build.VERSION.SDK_INT >= 37) secrets = android.text.ShowSecretsSetting.registerCallback(context) { sendWindow() }
         context.contentResolver.registerContentObserver(android.provider.Settings.Global.getUriFor(android.provider.Settings.Global.ANIMATOR_DURATION_SCALE), false, showPassword)
-        treeLifecycle.attach(activity); context.registerComponentCallbacks(trimmed)
+        treeLifecycle.attach(activity, composeViewContext?.lifecycleOwner); context.registerComponentCallbacks(trimmed)
         viewTreeObserver.addOnGlobalLayoutListener(layoutWatch); viewTreeObserver.addOnScrollChangedListener(scrollWatch)
         activity?.let { folds.start(it) }
         if (rootView.findFocus() == null) takeFocus()          // the first view in the window; a second one doesn't take it away
         if (hasWindowFocus() && lifecycle < 3) lifecycle = 3
         if (!started) requestLayout()
+        else {
+            mine { Bridge.detached(false) }
+            // Another window than the one it composed for (or its first one): the content starts anew with that recomposer.
+            if (composeViewContext == null) {
+                val (holder, context) = parentOfContent()
+                if (holder == null && context != null && context.number != parentNumber) mine { tellParent(null, context); Bridge.rejoin() }
+            }
+        }
         windows.reattach()
         sendWindow(); invalidate()
     }
@@ -1163,7 +1216,10 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
     override fun autofill(values: SparseArray<android.view.autofill.AutofillValue>) { mine { autofillManager?.performAutofill(values) } }
     /** As Compose's default ViewCompositionStrategy: the content ends with the window, unless a pooling container keeps the view. */
     override fun onDetachedFromWindow() {
-        super.onDetachedFromWindow(); windows.detach(); folds.stop(); textOverlays.hide(); magnifiers.hide(); if (started) mine { Bridge.backCancelled() }; updateBack(false); inputManager.unregisterInputDeviceListener(inputDevices); viewTreeObserver.removeOnTouchModeChangeListener(touchMode)
+        super.onDetachedFromWindow()
+        // Content that stays (a pool, a fragment's view) goes on composing with the window's recomposer.
+        if (started) mine { Bridge.detached(true) }
+        windows.detach(); folds.stop(); textOverlays.hide(); magnifiers.hide(); if (started) mine { Bridge.backCancelled() }; updateBack(false); inputManager.unregisterInputDeviceListener(inputDevices); viewTreeObserver.removeOnTouchModeChangeListener(touchMode)
         context.contentResolver.unregisterContentObserver(showPassword)
         secrets?.run(); secrets = null
         treeLifecycle.detach(); context.unregisterComponentCallbacks(trimmed)

@@ -76,7 +76,7 @@ object Bridge {
     internal fun started(v: ComposeView) { views.put(v.number, v) }
     /** LocalContext, LocalSavedStateRegistryOwner and LocalWindow of view [number]. */
     @JvmStatic fun viewContext(number: Int): Context? = views[number]?.context
-    @JvmStatic fun savedStateRegistryOwner(number: Int): Any? = views[number]?.let { it.findViewTreeSavedStateRegistryOwner() ?: it.context as? androidx.savedstate.SavedStateRegistryOwner }
+    @JvmStatic fun savedStateRegistryOwner(number: Int): Any? = views[number]?.let { it.composeViewContext?.savedStateRegistryOwner ?: it.findViewTreeSavedStateRegistryOwner() ?: it.context as? androidx.savedstate.SavedStateRegistryOwner }
     @JvmStatic fun viewWindow(number: Int): android.view.Window? = views[number]?.context?.let { c ->
         generateSequence(c) { (it as? android.content.ContextWrapper)?.baseContext }.filterIsInstance<android.app.Activity>().firstOrNull()?.window
     }
@@ -176,7 +176,18 @@ object Bridge {
     @JvmStatic external fun pointerIcon(x: Float, y: Float, stylus: Boolean): Int
     @JvmStatic external fun textToolbarAction(item: Int)
     /** The view about to start is inside the AndroidView `viewId`. */
-    @JvmStatic external fun parentComposition(viewId: Int)
+    @JvmStatic external fun parentComposition(viewId: Int, owner: Int)
+    @JvmStatic external fun treeComposition(number: Int)
+    @JvmStatic external fun rejoin()
+    @JvmStatic external fun detached(on: Boolean)
+    // The window's recomposer (WindowRecomposer.android.kt).
+    @JvmStatic external fun tick(number: Int, nanos: Long)
+    @JvmStatic external fun pauseRecomposer(number: Int, paused: Boolean)
+    @JvmStatic external fun cancelRecomposer(number: Int)
+    @JvmStatic fun requestTick(number: Int) { WindowRecomposer.all[number]?.request() }
+    @JvmStatic fun windowRootView(number: Int): android.view.View? = WindowRecomposer.all[number]?.root
+    @JvmStatic fun compositionContextNumber(view: android.view.View): Int = view.compositionContext?.number?.takeIf { it < 0 } ?: 0
+    @JvmStatic fun setCompositionContext(view: android.view.View, number: Int) { view.compositionContext = if (number == 0) null else CompositionContext(number) }
     @JvmStatic external fun imeEdit(op: Int, a: Int, b: Int, text: String?): Boolean
     /** A handwriting gesture on the focused field, its areas as floats in [words]; see Swift's HandwritingGestureData. */
     @JvmStatic private external fun handwriting(kind: Int, granularity: Int, count: Int, preview: Boolean, text: String, fallback: String?): Int

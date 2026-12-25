@@ -1,3 +1,4 @@
 <resources>
     <item name="compose_view" type="id" />
+    <item name="androidx_compose_ui_view_composition_context" type="id" />
 </resources>

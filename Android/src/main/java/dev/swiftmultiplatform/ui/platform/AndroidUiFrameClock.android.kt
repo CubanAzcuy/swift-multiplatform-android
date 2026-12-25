@@ -32,6 +32,8 @@ internal class AndroidUiFrameClock(private val view: View, private val ahead: ()
     private var last = 0L
 
     fun schedule() { if (!posted) { posted = true; choreographer.postFrameCallback(this) } }
+    /** A draw asked for by the window's recomposer in the frame of [frameTimeNanos], without a callback of this view's. */
+    fun at(frameTimeNanos: Long) { vsync = frameTimeNanos }
 
     override fun doFrame(frameTimeNanos: Long) {
         posted = false; vsync = frameTimeNanos

@@ -14,16 +14,122 @@
  * limitations under the License.
  */
 
-// Modified for SwiftMultiplatform: the recomposer is Swift's; here is what it needs from the View side.
+// Modified for SwiftMultiplatform: the recomposer is Swift's; here is what it needs from the View side: which one a view's
+// content belongs to, the window's lifecycle and its frames.
 package dev.swiftmultiplatform
 
 import android.content.Context
 import android.provider.Settings
+import android.util.SparseArray
+import android.view.Choreographer
 import android.view.View
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.findViewTreeLifecycleOwner
+
+/**
+ * Compose's CompositionContext as the view tree carries it. The composition is Swift's: this names it, a window's recomposer
+ * ([number] over 0) or a context set from Swift with `JavaObject.compositionContext` (under 0).
+ */
+open class CompositionContext internal constructor(internal val number: Int)
+
+/** The parent of the content of the ComposeViews in this view. */
+var View.compositionContext: CompositionContext?
+    get() = getTag(R.id.androidx_compose_ui_view_composition_context) as? CompositionContext
+    set(value) { setTag(R.id.androidx_compose_ui_view_composition_context, value) }
+
+/** This view's [compositionContext], or the nearest one above it. */
+fun View.findViewTreeCompositionContext(): CompositionContext? {
+    var v: View? = this
+    while (v != null) {
+        v.compositionContext?.let { return it }
+        v = v.parent as? View
+    }
+    return null
+}
+
+/** The child of the window's content view that this view is in, or the window's top view: its recomposer is the window's. */
+internal val View.contentChild: View
+    get() {
+        var self: View = this
+        var parent = self.parent
+        while (parent is View) {
+            if (parent.id == android.R.id.content) return self
+            self = parent
+            parent = self.parent
+        }
+        return self
+    }
+
+/** What the window's content composes with: made for the first ComposeView that asks, shared by all in the window. */
+internal val View.windowRecomposer: CompositionContext
+    get() {
+        check(isAttachedToWindow) { "Cannot locate windowRecomposer; View $this is not attached to a window" }
+        val root = contentChild
+        return root.compositionContext ?: WindowRecomposer(root).also { root.compositionContext = it }
+    }
+
+/**
+ * createLifecycleAwareWindowRecomposer for Swift's recomposer: paused while the lifecycle of the window's content view is
+ * stopped, cancelled when that view leaves the window or the lifecycle is destroyed. Its frames are Choreographer's, before
+ * any view draws, so everything composes once before the views lay out. Swift only asks for them while several views share
+ * it: one view's own frames do.
+ */
+internal class WindowRecomposer(val root: View) : CompositionContext(++lastNumber), Choreographer.FrameCallback,
+    View.OnAttachStateChangeListener, LifecycleEventObserver {
+    private var posted = false
+    private var cancelled = false
+    private val lifecycle = root.findViewTreeLifecycleOwner()?.lifecycle
+
+    init {
+        all.put(number, this)
+        root.addOnAttachStateChangeListener(this)
+        lifecycle?.let {
+            if (!it.currentState.isAtLeast(Lifecycle.State.STARTED)) Bridge.pauseRecomposer(number, true)
+            it.addObserver(this)
+        }
+    }
+
+    fun request() { if (!posted && !cancelled) { posted = true; Choreographer.getInstance().postFrameCallback(this) } }
+
+    override fun doFrame(frameTimeNanos: Long) {
+        posted = false
+        if (cancelled) return
+        ticking = frameTimeNanos
+        try { Bridge.tick(number, frameTimeNanos) } finally { ticking = 0 }
+    }
+
+    override fun onStateChanged(source: LifecycleOwner, event: Lifecycle.Event) {
+        when (event) {
+            Lifecycle.Event.ON_START -> Bridge.pauseRecomposer(number, false)
+            Lifecycle.Event.ON_STOP -> Bridge.pauseRecomposer(number, true)
+            Lifecycle.Event.ON_DESTROY -> cancel()
+            else -> {}
+        }
+    }
+
+    override fun onViewAttachedToWindow(v: View) {}
+    override fun onViewDetachedFromWindow(v: View) = cancel()
+
+    private fun cancel() {
+        if (cancelled) return
+        cancelled = true
+        root.removeOnAttachStateChangeListener(this)
+        lifecycle?.removeObserver(this)
+        if (root.compositionContext === this) root.compositionContext = null
+        all.remove(number)
+        Bridge.cancelRecomposer(number)
+    }
+
+    companion object {
+        private var lastNumber = 0
+        val all = SparseArray<WindowRecomposer>()
+        /** The vsync of the recomposer's frame that is running, else 0: a view asked for now draws in this very frame. */
+        var ticking = 0L
+            private set
+    }
+}
 
 internal fun Context.readAnimationScale() = Settings.Global.getFloat(contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f)
 
@@ -36,8 +142,10 @@ internal class ViewTreeLifecycle(private val view: View, private val destroyed: 
     /** The view tree's owner is another than the activity: the activity's calls don't count then. */
     val isOwn get() = owner != null
 
-    fun attach(activity: android.app.Activity?) {
-        val found = view.findViewTreeLifecycleOwner()?.takeIf { it !== activity } ?: return
+    /** [given]: a ComposeViewContext's owner, which counts even where it is the activity. */
+    fun attach(activity: android.app.Activity?, given: LifecycleOwner? = null) {
+        detach()
+        val found = given ?: view.findViewTreeLifecycleOwner()?.takeIf { it !== activity } ?: return
         owner = found
         found.lifecycle.addObserver(this)
     }
