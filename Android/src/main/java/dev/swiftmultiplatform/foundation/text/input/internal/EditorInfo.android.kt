@@ -88,6 +88,25 @@ fun EditorInfo.update(text: CharSequence, s: ImeState, strings: List<String> = e
     initialSelEnd = s.selEnd
     if (Build.VERSION.SDK_INT >= 30) setInitialSurroundingText(text)
     imeOptions = imeOptions or EditorInfo.IME_FLAG_NO_FULLSCREEN
+    // shouldEnableStylusHandwriting: not for passwords.
+    val handwriting = s.keyboardType !in intArrayOf(Keyboard.PASSWORD, Keyboard.NUMBER_PASSWORD, 10, 23, 24, 25)
+    if (Build.VERSION.SDK_INT >= 35) isStylusHandwritingEnabled = handwriting
+    if (Build.VERSION.SDK_INT >= 34 && handwriting) HandwritingEditorInfo.setGestures(this)
+}
+@androidx.annotation.RequiresApi(34)
+private object HandwritingEditorInfo {
+    fun setGestures(info: EditorInfo) {
+        info.supportedHandwritingGestures = listOf(
+            android.view.inputmethod.SelectGesture::class.java, android.view.inputmethod.DeleteGesture::class.java,
+            android.view.inputmethod.SelectRangeGesture::class.java, android.view.inputmethod.DeleteRangeGesture::class.java,
+            android.view.inputmethod.JoinOrSplitGesture::class.java, android.view.inputmethod.InsertGesture::class.java,
+            android.view.inputmethod.RemoveSpaceGesture::class.java,
+        )
+        info.supportedHandwritingGesturePreviews = setOf(
+            android.view.inputmethod.SelectGesture::class.java, android.view.inputmethod.DeleteGesture::class.java,
+            android.view.inputmethod.SelectRangeGesture::class.java, android.view.inputmethod.DeleteRangeGesture::class.java,
+        )
+    }
 }
 private val suggestionSelected: Int? by lazy {
     listOf(EditorInfo::class.java, InputType::class.java).firstNotNullOfOrNull { c -> runCatching { c.getField("TYPE_TEXT_FLAG_ENABLE_TEXT_SUGGESTION_SELECTED").getInt(null) }.getOrNull() }

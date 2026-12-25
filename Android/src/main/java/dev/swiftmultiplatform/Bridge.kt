@@ -155,6 +155,12 @@ object Bridge {
     /** 1 text, 2 hand, 3 crosshair, 0 nothing special. */
     @JvmStatic external fun pointerIcon(x: Float, y: Float, stylus: Boolean): Int
     @JvmStatic external fun imeEdit(op: Int, a: Int, b: Int, text: String?): Boolean
+    /** A handwriting gesture on the focused field, its areas as floats in [words]; see Swift's HandwritingGestureData. */
+    @JvmStatic private external fun handwriting(kind: Int, granularity: Int, count: Int, preview: Boolean, text: String, fallback: String?): Int
+    fun handwritingGesture(kind: Int, granularity: Int, areas: FloatArray, preview: Boolean, text: String = "", fallback: String? = null): Int {
+        for (i in areas.indices) words.put(i, areas[i].toRawBits())
+        return handwriting(kind, granularity, areas.size, preview, text, fallback)
+    }
     /** Leaves what a CursorAnchorInfo is built from in [words]; returns how many words. */
     @JvmStatic external fun cursorAnchor(): Int
     /** Content from the keyboard that is not text, as ClipDatas' string. */
