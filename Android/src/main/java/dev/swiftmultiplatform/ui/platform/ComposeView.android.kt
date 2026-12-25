@@ -83,7 +83,7 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
     /** Ends the content here; it starts again at the next layout. */
     fun disposeComposition() = end()
     val holders = SparseArray<ViewHolder>()
-    private val natives = NativeViews(context)
+    internal val natives = NativeViews(context)
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.DITHER_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val path = Path()
     private val matrix = Matrix(); private val m9 = FloatArray(9)
@@ -124,6 +124,7 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
 
     internal val ripples = dev.swiftmultiplatform.material.ripple.Ripples(dev.swiftmultiplatform.material.ripple.RippleContainer(context).also { addView(it) })
     internal val accessibility = AndroidComposeViewAccessibilityDelegateCompat(this)
+    private val contentCapture = if (Build.VERSION.SDK_INT >= 29) AndroidContentCaptureManager(this) else null
     /** Accessibility on without an accessibility service, for tests. */
     var forceAccessibilityForTesting by accessibility::forceServicesForTesting
     override fun getAccessibilityNodeProvider(): android.view.accessibility.AccessibilityNodeProvider = accessibility
@@ -186,7 +187,8 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
                 writeWindow(r - l, b - t); val tree = treeState.restore()
                 val models = ViewModelNumber.of(this@ComposeView) ?: activity?.let { ActivityStores.of(it) } ?: 0
                 Bridge.start(number, screen, models, Bridge.text, savedState ?: tree); savedState = null
-                Bridge.lifecycle(lifecycle); insetsListener.send()
+                Bridge.lifecycle(lifecycle); insetsListener.send(); updatePosition(true)
+                contentCapture?.setStarted(lifecycle >= 2)
             }
             wanted = true; holdUntilCommitted(); invalidate()
         } else if (changed) sendWindow(r - l, b - t)
@@ -316,7 +318,7 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
     private val activity: android.app.Activity? = generateSequence(context) { (it as? android.content.ContextWrapper)?.baseContext }.filterIsInstance<android.app.Activity>().firstOrNull()
     /** 1 made, 2 started, 3 resumed. Outside an activity the content is always resumed. */
     private var lifecycle = if (activity == null) 3 else 1
-        set(v) { field = v; if (started) mine { Bridge.lifecycle(v) } }
+        set(v) { field = v; if (started) { mine { Bridge.lifecycle(v) }; contentCapture?.setStarted(v >= 2) } }
     private val treeLifecycle = ViewTreeLifecycle(this) { lifecycle = it }
     private val treeState = ViewTreeSavedState(this) { if (started) mine { Bridge.save() } else savedState }
     private val trimmed = ComposeViewContextCallback { if (started) mine { Bridge.trimMemory() } }
@@ -379,7 +381,7 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
         if (n > 0) replay(n)
         if (anyRecorded) for (r in roots) restore(layer(r))
         val t2 = System.nanoTime()
-        accessibility.onFrame(); textOverlays.onFrame(); magnifiers.onFrame(); updateBack(); updateBarIcons()
+        accessibility.onFrame(); contentCapture?.onFrame(); textOverlays.onFrame(); magnifiers.onFrame(); updateBack(); updateBarIcons()
         swiftNs += t1 - t0; replayNs += t2 - t1; recorded += if (n > 0) Bridge.stat(2) else 0; propsChanged += if (n > 0) Bridge.stat(3) else 0
         stages += intArrayOf(Bridge.stat(4), Bridge.stat(5), Bridge.stat(6))
         if (wanted && !holding) frames.schedule()
@@ -406,6 +408,7 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
         context.contentResolver.registerContentObserver(android.provider.Settings.System.getUriFor(android.provider.Settings.System.TEXT_SHOW_PASSWORD), false, showPassword)
         context.contentResolver.registerContentObserver(android.provider.Settings.Global.getUriFor(android.provider.Settings.Global.ANIMATOR_DURATION_SCALE), false, showPassword)
         treeLifecycle.attach(activity); context.registerComponentCallbacks(trimmed)
+        viewTreeObserver.addOnGlobalLayoutListener(layoutWatch); viewTreeObserver.addOnScrollChangedListener(scrollWatch)
         activity?.let { folds.start(it) }
         if (rootView.findFocus() == null) requestFocus()       // the first view in the window; a second one doesn't take it away
         if (hasWindowFocus() && lifecycle < 3) lifecycle = 3
@@ -413,6 +416,34 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
         sendWindow(); invalidate()
     }
     override fun onVisibilityAggregated(isVisible: Boolean) { super.onVisibilityAggregated(isVisible); if (isVisible) { returned = true; invalidate() } }
+
+    override fun onScrollCaptureSearch(localVisibleRect: Rect, windowOffset: android.graphics.Point, targets: java.util.function.Consumer<android.view.ScrollCaptureTarget>) {
+        if (Build.VERSION.SDK_INT >= 31 && started) ComposeScrollCaptureCallback.search(this, targets)
+    }
+    init { if (Build.VERSION.SDK_INT >= 31) scrollCaptureHint = SCROLL_CAPTURE_HINT_INCLUDE }
+    @android.annotation.TargetApi(31)
+    override fun onCreateVirtualViewTranslationRequests(virtualIds: LongArray, supportedFormats: IntArray, requestsCollector: java.util.function.Consumer<android.view.translation.ViewTranslationRequest>) {
+        contentCapture?.onCreateVirtualViewTranslationRequests(virtualIds, requestsCollector)
+    }
+    @android.annotation.TargetApi(31)
+    override fun onVirtualViewTranslationResponses(response: android.util.LongSparseArray<android.view.translation.ViewTranslationResponse>) {
+        contentCapture?.onVirtualViewTranslationResponses(response)
+    }
+
+    /** AndroidComposeView's updatePositionCacheAndDispatch: the view can move without anything of ours changing (a scrolled or dragged parent). */
+    private val position = IntArray(6)
+    private val positionNow = IntArray(2)
+    private fun updatePosition(force: Boolean = false) {
+        if (!started) return
+        getLocationInWindow(positionNow); val wx = positionNow[0]; val wy = positionNow[1]
+        getLocationOnScreen(positionNow)
+        val w = rootView.width; val h = rootView.height
+        if (!force && wx == position[0] && wy == position[1] && positionNow[0] == position[2] && positionNow[1] == position[3] && w == position[4] && h == position[5]) return
+        position[0] = wx; position[1] = wy; position[2] = positionNow[0]; position[3] = positionNow[1]; position[4] = w; position[5] = h
+        mine { Bridge.positionChanged(wx, wy, positionNow[0], positionNow[1], w, h) }
+    }
+    private val layoutWatch = android.view.ViewTreeObserver.OnGlobalLayoutListener { updatePosition() }
+    private val scrollWatch = android.view.ViewTreeObserver.OnScrollChangedListener { updatePosition() }
 
     /** The content's layer, then one for each open popup or dialog. */
     private var roots = IntArray(0)
@@ -785,10 +816,12 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
         super.onDetachedFromWindow(); folds.stop(); textOverlays.hide(); magnifiers.hide(); if (started) mine { Bridge.backCancelled() }; updateBack(false); inputManager.unregisterInputDeviceListener(inputDevices); viewTreeObserver.removeOnTouchModeChangeListener(touchMode)
         context.contentResolver.unregisterContentObserver(showPassword)
         treeLifecycle.detach(); context.unregisterComponentCallbacks(trimmed)
+        viewTreeObserver.removeOnGlobalLayoutListener(layoutWatch); viewTreeObserver.removeOnScrollChangedListener(scrollWatch)
         if (!isWithinPoolingContainer) end()
     }
     private fun end() {
         if (!started) return
+        contentCapture?.setStarted(false)
         mine { savedState = Bridge.save(); started = false; Bridge.stop() }
         treeState.dispose()
         Bridge.stopped(this)
