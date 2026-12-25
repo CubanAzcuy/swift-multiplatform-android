@@ -47,7 +47,14 @@ class StatelessInputConnection(private val view: ComposeView) : InputConnection 
 
     override fun commitText(text: CharSequence?, newCursorPosition: Int): Boolean { if (!open) return false; if (text != null) edit(1, newCursorPosition, 0, text.toString()); return true }
     override fun setComposingRegion(start: Int, end: Int): Boolean { if (!open) return false; edit(2, start, end); return true }
-    override fun setComposingText(text: CharSequence?, newCursorPosition: Int): Boolean { if (!open) return false; if (text != null) edit(3, newCursorPosition, 0, text.toString()); return true }
+    override fun setComposingText(text: CharSequence?, newCursorPosition: Int): Boolean {
+        if (!open) return false
+        if (text == null) return true
+        // The keyboard's looks for what it composes go ahead of the text.
+        composingSpans(text)?.let { edit(12, 0, 0, it) }
+        edit(3, newCursorPosition, 0, text.toString())
+        return true
+    }
     override fun deleteSurroundingText(beforeLength: Int, afterLength: Int): Boolean { if (!open) return false; edit(4, beforeLength, afterLength); return true }
     override fun deleteSurroundingTextInCodePoints(beforeLength: Int, afterLength: Int): Boolean { if (!open) return false; edit(5, beforeLength, afterLength); return true }
     override fun setSelection(start: Int, end: Int): Boolean { if (!open) return false; edit(6, start, end); return true }
@@ -120,6 +127,26 @@ class StatelessInputConnection(private val view: ComposeView) : InputConnection 
         val clip = android.content.ClipData(description, android.content.ClipData.Item(inputContentInfo.contentUri))
         return Bridge.on(view) { Bridge.commitContent(dev.swiftmultiplatform.ui.platform.ClipDatas.encode(description, clip)) }
     }
+}
+
+/** Compose's toAnnotationList, as `kind,start,end,value;` for ComposingStyles.decode. */
+private fun composingSpans(text: CharSequence): String? {
+    val s = text as? android.text.Spanned ?: return null
+    val out = StringBuilder()
+    for (span in s.getSpans(0, s.length, Any::class.java)) {
+        val (kind, value) = when (span) {
+            is android.text.style.BackgroundColorSpan -> 1 to span.backgroundColor.toString()
+            is android.text.style.ForegroundColorSpan -> 2 to span.foregroundColor.toString()
+            is android.text.style.StrikethroughSpan -> 3 to ""
+            is android.text.style.StyleSpan -> 4 to span.style.toString()
+            is android.text.style.TypefaceSpan -> 5 to (span.family ?: "")
+            is android.text.style.UnderlineSpan -> 6 to ""
+            else -> continue
+        }
+        if (';' in value || ',' in value) continue
+        out.append(kind).append(',').append(s.getSpanStart(span)).append(',').append(s.getSpanEnd(span)).append(',').append(value).append(';')
+    }
+    return out.toString().ifEmpty { null }
 }
 
 /** HandwritingGestureApi34: the gesture's kind and areas (in the view's pixels) for Swift, which carries it out. */
