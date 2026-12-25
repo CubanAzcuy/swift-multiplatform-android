@@ -31,7 +31,7 @@ internal fun Context.readAnimationScale() = Settings.Global.getFloat(contentReso
  * createLifecycleAwareWindowRecomposer's choice of lifecycle: the one the view tree names (a fragment's, a navigation entry's),
  * not the activity's. [moveTo]: 1 made, 2 started, 3 resumed.
  */
-internal class ViewTreeLifecycle(private val view: View, private val moveTo: (Int) -> Unit) : LifecycleEventObserver {
+internal class ViewTreeLifecycle(private val view: View, private val destroyed: () -> Unit, private val moveTo: (Int) -> Unit) : LifecycleEventObserver {
     private var owner: LifecycleOwner? = null
     /** The view tree's owner is another than the activity: the activity's calls don't count then. */
     val isOwn get() = owner != null
@@ -45,6 +45,7 @@ internal class ViewTreeLifecycle(private val view: View, private val moveTo: (In
     fun detach() { owner?.lifecycle?.removeObserver(this); owner = null }
 
     override fun onStateChanged(source: LifecycleOwner, event: Lifecycle.Event) {
+        if (event == Lifecycle.Event.ON_DESTROY) return destroyed()
         val state = source.lifecycle.currentState
         moveTo(if (state.isAtLeast(Lifecycle.State.RESUMED)) 3 else if (state.isAtLeast(Lifecycle.State.STARTED)) 2 else 1)
     }

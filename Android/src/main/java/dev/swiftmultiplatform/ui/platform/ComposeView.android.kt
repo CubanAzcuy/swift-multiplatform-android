@@ -18,8 +18,6 @@
 // insets, lifecycle and saved state; the tree itself is in Swift.
 package dev.swiftmultiplatform
 
-import androidx.customview.poolingcontainer.addPoolingContainerListener
-import androidx.customview.poolingcontainer.isWithinPoolingContainer
 import kotlin.math.roundToInt
 import dev.swiftmultiplatform.foundation.text.selection.AndroidTextFieldOverlays
 import dev.swiftmultiplatform.ui.graphics.AndroidImageBitmaps
@@ -105,8 +103,12 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
 
     init {
         setWillNotDraw(false); clipChildren = false; addView(natives); Bridge.logIfDebuggable(context); importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_YES
-        // ViewCompositionStrategy's default: a pooling container, a RecyclerView for one, ends the content when it lets the view go.
-        addPoolingContainerListener { end() }
+    }
+    private var disposeStrategy: () -> Unit = dev.swiftmultiplatform.ui.platform.ViewCompositionStrategy.Default.installFor(this)
+    /** When the content ends, as AbstractComposeView's: by default when the view leaves its window or its pooling container. */
+    fun setViewCompositionStrategy(strategy: dev.swiftmultiplatform.ui.platform.ViewCompositionStrategy) {
+        disposeStrategy()
+        disposeStrategy = strategy.installFor(this)
     }
 
     internal val nestedScrollInterop by lazy { dev.swiftmultiplatform.ui.platform.NestedScrollInteropConnection(this) }
@@ -383,7 +385,8 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
     /** 1 made, 2 started, 3 resumed. Outside an activity the content is always resumed. */
     private var lifecycle = if (activity == null) 3 else 1
         set(v) { field = v; if (started) { mine { Bridge.lifecycle(v) }; contentCapture?.setStarted(v >= 2) } }
-    private val treeLifecycle = ViewTreeLifecycle(this) { lifecycle = it }
+    // WrappedComposition: the owner's ON_DESTROY ends the content, whatever the strategy.
+    private val treeLifecycle = ViewTreeLifecycle(this, { end() }) { lifecycle = it }
     private val treeState = ViewTreeSavedState(this) { if (started) mine { Bridge.save() } else savedState }
     private val trimmed = ComposeViewContextCallback { if (started) mine { Bridge.trimMemory() } }
     private val watch = object : android.app.Application.ActivityLifecycleCallbacks {
@@ -955,7 +958,6 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
         context.contentResolver.unregisterContentObserver(showPassword)
         treeLifecycle.detach(); context.unregisterComponentCallbacks(trimmed)
         viewTreeObserver.removeOnGlobalLayoutListener(layoutWatch); viewTreeObserver.removeOnScrollChangedListener(scrollWatch)
-        if (!isWithinPoolingContainer) end()
     }
     private fun end() {
         if (!started) return
