@@ -24,7 +24,7 @@ import kotlin.math.roundToInt
 
 /** The magnifiers of `Modifier.magnifier` in one view, by the numbers Swift gave them. */
 internal class PlatformMagnifiers(private val view: View) {
-    private class Shown(val magnifier: Magnifier, val look: List<Float>)
+    private class Shown(val magnifier: Magnifier, val look: List<Float>, val over: View)
     private val all = SparseArray<Shown>()
 
     /** [v]: source x and y, own center x and y, zoom, width, height, corner radius, elevation, clips. In pixels; NaN and no width are Android's own. */
@@ -32,9 +32,13 @@ internal class PlatformMagnifiers(private val view: View) {
         if (Build.VERSION.SDK_INT < 28) return 0L
         if (v == null) { all[id]?.magnifier?.dismiss(); all.remove(id); return 0L }
         val look = v.slice(5..9)            // the zoom can change while it shows
+        // A magnifier copies one window: the popup's or dialog's the finger is on, with places seen from its corner.
+        val window = (view as? dev.swiftmultiplatform.ComposeView)?.touchedWindow
+        val over: View = window ?: view
+        if (window != null) { v[0] -= window.entry.x.toFloat(); v[1] -= window.entry.y.toFloat(); v[2] -= window.entry.x.toFloat(); v[3] -= window.entry.y.toFloat() }
         var s = all[id]
-        if (s != null && s.look != look) { s.magnifier.dismiss(); s = null }
-        val m = (s ?: Shown(create(v), look).also { all.put(id, it) }).magnifier
+        if (s != null && (s.look != look || s.over !== over)) { s.magnifier.dismiss(); s = null }
+        val m = (s ?: Shown(create(v, over), look, over).also { all.put(id, it) }).magnifier
         if (Build.VERSION.SDK_INT >= 29) {
             if (!v[4].isNaN()) m.zoom = v[4]
             if (!v[2].isNaN() && !v[3].isNaN()) m.show(v[0], v[1], v[2], v[3]) else m.show(v[0], v[1])
@@ -44,7 +48,7 @@ internal class PlatformMagnifiers(private val view: View) {
 
     @androidx.annotation.RequiresApi(28)
     @Suppress("DEPRECATION")
-    private fun create(v: FloatArray): Magnifier = if (Build.VERSION.SDK_INT < 29) Magnifier(view) else Magnifier.Builder(view).run {
+    private fun create(v: FloatArray, over: View): Magnifier = if (Build.VERSION.SDK_INT < 29) Magnifier(over) else Magnifier.Builder(over).run {
         if (v[5] > 0 && v[6] > 0) setSize(v[5].roundToInt(), v[6].roundToInt())
         if (!v[7].isNaN()) setCornerRadius(v[7])
         if (!v[8].isNaN()) setElevation(v[8])

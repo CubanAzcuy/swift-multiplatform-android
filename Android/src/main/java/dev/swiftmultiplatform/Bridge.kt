@@ -102,7 +102,8 @@ object Bridge {
     /** The view got the focus by a direction key: what was focused before is at [l], [t], [r], [b] of it, if [hasRect]. */
     @JvmStatic external fun enterFocus(direction: Int, hasRect: Boolean, l: Int, t: Int, r: Int, b: Int)
     /** Focus search from an embedded view; true if something in the content took the focus. */
-    @JvmStatic external fun moveFocusFromView(direction: Int): Boolean
+    @JvmStatic external fun moveFocusFromView(direction: Int, hasOther: Boolean, fl: Int, ft: Int, fr: Int, fb: Int,
+                                              ol: Int, ot: Int, or: Int, ob: Int): Boolean
     /** AndroidComposeView.onMeasure's constraints in pixels (-1: no bound); the root's size, width in the high half. */
     @JvmStatic external fun measure(minWidth: Int, maxWidth: Int, minHeight: Int, maxHeight: Int): Long
     /** Reads what [writeWords] left: InsetsListener's numbers. */
@@ -115,6 +116,9 @@ object Bridge {
     /** The activity's window in the ComposeView's pixels, where popups and dialogs go into windows; all 0: they are drawn inside. */
     @JvmStatic external fun overlayArea(x: Int, y: Int, width: Int, height: Int)
     @JvmStatic external fun touchedBeyondWindows()
+    @JvmStatic external fun showLayoutBounds(on: Boolean)
+    @JvmStatic fun view(number: Int): Any? = views[number]
+    @JvmStatic fun windowToken(number: Int, layer: Int, token: Any?) { (token as? android.os.IBinder)?.let { views[number]?.windowToken(layer, it) } }
     @JvmStatic external fun positionChanged(windowX: Int, windowY: Int, screenX: Int, screenY: Int, windowWidth: Int, windowHeight: Int, a: Float, b: Float, c: Float, d: Float)
     @JvmStatic fun recommendedTimeout(ms: Int, flags: Int) = host?.accessibility?.manager?.getRecommendedTimeoutMillis(ms, flags) ?: ms
     @JvmStatic external fun canGoBack(): Boolean
@@ -438,6 +442,12 @@ object Bridge {
     private var nextLifecycle = -1
     private var nextSavedStateOwner: androidx.savedstate.SavedStateRegistryOwner? = null
     @JvmStatic fun nextViewLifecycle(state: Int) { nextLifecycle = state }
+    // rememberSaveable's Parcelables and a saveable page's SavedStateRegistryOwner (SaveableStateRegistryWrapper).
+    @JvmStatic fun parcelText(value: Any?): String = dev.swiftmultiplatform.runtime.saveable.parcelText(value)
+    @JvmStatic fun parcelValue(text: String): Any? = dev.swiftmultiplatform.runtime.saveable.parcelValue(text)
+    @JvmStatic fun isParcelable(value: Any?): Boolean = value is android.os.Parcelable
+    @JvmStatic fun saveablePageOwner(restored: String): Any = dev.swiftmultiplatform.runtime.saveable.SaveableStateRegistryWrapper(restored)
+    @JvmStatic fun savePageOwner(owner: Any?): String = (owner as? dev.swiftmultiplatform.runtime.saveable.SaveableStateRegistryWrapper)?.save() ?: ""
     @JvmStatic fun nextViewSavedStateOwner(owner: Any?) { nextSavedStateOwner = owner as? androidx.savedstate.SavedStateRegistryOwner }
     @JvmStatic fun removeView(id: Int) { host?.unhost(id) }
     @JvmStatic fun measureView(id: Int, minW: Int, maxW: Int, minH: Int, maxH: Int): Long = host?.holders?.get(id)?.measureFor(minW, maxW, minH, maxH) ?: 0

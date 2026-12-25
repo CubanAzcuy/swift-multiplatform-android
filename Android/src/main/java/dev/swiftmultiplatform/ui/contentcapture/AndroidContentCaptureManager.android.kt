@@ -76,10 +76,13 @@ internal class AndroidContentCaptureManager(private val view: ComposeView) {
         view.postDelayed(checker, max(0L, lastCheck + SendRecurringContentCaptureEventsIntervalMillis - SystemClock.uptimeMillis()))
     }
 
+    /** The view's nodes and those of its popups' and dialogs' windows. */
+    private fun nodes() = view.accessibility.captureNodes() + view.windowCaptureNodes()
+
     private fun check() {
         val s = session ?: return
         if (!view.mine { Bridge.contentCaptureEnabled() }) { setStarted(false); return }
-        val nodes = view.accessibility.captureNodes()
+        val nodes = nodes()
         val here = HashSet<Int>()
         for ((n, parent) in nodes) here += n.id
         val gone = previous.keys.filter { it !in here }
@@ -130,14 +133,14 @@ internal class AndroidContentCaptureManager(private val view: ComposeView) {
         if (!showTranslated && n.substitution == 1) act(n, ShowTextSubstitution, false)
         else if (showTranslated && n.substitution == 0) act(n, ShowTextSubstitution, true)
     }
-    private fun each(action: (Node) -> Unit) { for ((n, _) in view.accessibility.captureNodes()) action(n) }
+    private fun each(action: (Node) -> Unit) { for ((n, _) in nodes()) action(n) }
     fun onShowTranslation() { showTranslated = true; each { if (it.substitution == 0) act(it, ShowTextSubstitution, true) } }
     fun onHideTranslation() { showTranslated = false; each { if (it.substitution == 1) act(it, ShowTextSubstitution, false) } }
     fun onClearTranslation() { showTranslated = false; each { if (it.substitution >= 0) act(it, ClearTextSubstitution) } }
 
     @androidx.annotation.RequiresApi(31)
     fun onCreateVirtualViewTranslationRequests(virtualIds: LongArray, requestsCollector: Consumer<ViewTranslationRequest>) {
-        val nodes = view.accessibility.captureNodes().associate { it.first.id to it.first }
+        val nodes = nodes().associate { it.first.id to it.first }
         for (id in virtualIds) {
             val n = nodes[id.toInt()] ?: continue
             val text = n.text ?: continue
@@ -150,7 +153,7 @@ internal class AndroidContentCaptureManager(private val view: ComposeView) {
     @androidx.annotation.RequiresApi(31)
     fun onVirtualViewTranslationResponses(response: LongSparseArray<ViewTranslationResponse>) {
         if (Looper.getMainLooper().thread != Thread.currentThread()) { view.post { onVirtualViewTranslationResponses(response) }; return }
-        val nodes = view.accessibility.captureNodes().associate { it.first.id to it.first }
+        val nodes = nodes().associate { it.first.id to it.first }
         for (i in 0 until response.size()) {
             val text = response.valueAt(i)?.getValue(ViewTranslationRequest.ID_TEXT)?.text ?: continue
             nodes[response.keyAt(i).toInt()]?.let { act(it, SetTextSubstitution, text = text.toString()) }

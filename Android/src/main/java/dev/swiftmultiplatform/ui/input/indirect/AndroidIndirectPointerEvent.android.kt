@@ -50,6 +50,15 @@ internal class IndirectPointers(private val view: View) {
             val o = i * 4
             w.put(o, e.getPointerId(i)); w.put(o + 1, e.getX(i).toRawBits()); w.put(o + 2, e.getY(i).toRawBits()); w.put(o + 3, e.getPressure(i).toRawBits())
         }
+        val at = e.pointerCount * 4
+        val samples = minOf(e.historySize, 100)
+        w.put(at, samples)
+        for (j in 0 until samples) {
+            val o = at + 1 + j * (1 + e.pointerCount * 2)
+            val h = e.historySize - samples + j
+            w.put(o, (e.eventTime - e.getHistoricalEventTime(h)).toInt())
+            for (i in 0 until e.pointerCount) { w.put(o + 1 + i * 2, e.getHistoricalX(i, h).toRawBits()); w.put(o + 2 + i * 2, e.getHistoricalY(i, h).toRawBits()) }
+        }
         current = e
         val consumed = try { Bridge.indirect(e.actionMasked, e.getPointerId(e.actionIndex), e.pointerCount, e.eventTime, eventAxis) } finally { current = null }
         if (e.actionMasked == MotionEvent.ACTION_CANCEL) { cancel(); return }
