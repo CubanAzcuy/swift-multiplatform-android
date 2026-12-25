@@ -668,7 +668,7 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
                     if (even) l.outline.setRoundRect(ol, ot, ol + ww, ot + hh, r) else {
                         own = if (r.isNaN()) free!! else corners(ww.toFloat(), hh.toFloat(), i + 16)
                         if (ol != 0 || ot != 0) own = Path().also { own!!.offset(ol.toFloat(), ot.toFloat(), it) }
-                        if (Build.VERSION.SDK_INT >= 30) l.outline.setPath(own) else if (own.isConvex) l.outline.setConvexPath(own) else l.outline.setEmpty()
+                        if (Build.VERSION.SDK_INT >= 30) l.outline.setPath(own) else if (Build.VERSION.SDK_INT > 28 || own.isConvex) l.outline.setConvexPath(own) else l.outline.setEmpty()
                     }
                     l.outline.alpha = 1f; n.setOutline(l.outline)
                     n.ambientShadowColor = w.get(i + 20); n.spotShadowColor = w.get(i + 21)
