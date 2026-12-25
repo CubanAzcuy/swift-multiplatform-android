@@ -30,7 +30,8 @@ import android.text.style.UpdateAppearance
  */
 internal class ShaderBrushSpan(private val kind: Int, private val tile: Int, private val alpha: Float, private val places: FloatArray,
                                private val colors: IntArray, private val stops: FloatArray,
-                               private val image: android.graphics.Bitmap? = null) : CharacterStyle(), UpdateAppearance {
+                               private val image: android.graphics.Bitmap? = null,
+                               private val wide: LongArray? = null) : CharacterStyle(), UpdateAppearance {
     private var shader: Shader? = null
 
     fun setSize(width: Float, height: Float) {
@@ -49,10 +50,12 @@ internal class ShaderBrushSpan(private val kind: Int, private val tile: Int, pri
         var fx = places[0]; var fy = places[1]
         if (fx == Float.NEGATIVE_INFINITY) { fx = width / 2; fy = height / 2 } else { fx = x(fx); fy = y(fy) }
         val mode = Shader.TileMode.entries[tile and 0xff]
+        val long = wide.takeIf { android.os.Build.VERSION.SDK_INT >= 29 }
+        fun radius() = maxOf(if (places[2].isInfinite()) minOf(width, height) / 2 else places[2], 0.01f)
         shader = when (kind) {
-            0 -> LinearGradient(fx, fy, x(places[2]), y(places[3]), colors, stops, mode)
-            1 -> RadialGradient(fx, fy, maxOf(if (places[2].isInfinite()) minOf(width, height) / 2 else places[2], 0.01f), colors, stops, mode)
-            else -> SweepGradient(fx, fy, colors, stops)
+            0 -> if (long != null) LinearGradient(fx, fy, x(places[2]), y(places[3]), long, stops, mode) else LinearGradient(fx, fy, x(places[2]), y(places[3]), colors, stops, mode)
+            1 -> if (long != null) RadialGradient(fx, fy, radius(), long, stops, mode) else RadialGradient(fx, fy, radius(), colors, stops, mode)
+            else -> if (long != null) SweepGradient(fx, fy, long, stops) else SweepGradient(fx, fy, colors, stops)
         }
     }
 

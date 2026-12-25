@@ -154,7 +154,17 @@ internal class Haze(val id: Int) {
             }
             val n = c[i + 3]; val colors = IntArray(n) { c[i + 8 + it] }; val stops = FloatArray(n) { g(i + 8 + n + it) }
             val x = g(i + 4); val y = g(i + 5)
-            return when (c[i + 1]) {
+            val kind = c[i + 1] and 15
+            // Bit 16 of the kind: the colours' parts follow the stops, for colours that sRGB doesn't hold.
+            val long = if (c[i + 1] and 16 != 0 && Build.VERSION.SDK_INT >= 29) wideColors(n) { g(i + 8 + 2 * n + it) } else null
+            if (long != null) {
+                return when (kind) {
+                    0 -> LinearGradient(x, y, g(i + 6), g(i + 7), long, stops, tileMode(c[i + 2]))
+                    1 -> RadialGradient(x, y, maxOf(g(i + 6), 0.01f), long, stops, tileMode(c[i + 2]))
+                    else -> SweepGradient(x, y, long, stops)
+                }
+            }
+            return when (kind) {
                 0 -> LinearGradient(x, y, g(i + 6), g(i + 7), colors, stops, tileMode(c[i + 2]))
                 1 -> RadialGradient(x, y, maxOf(g(i + 6), 0.01f), colors, stops, tileMode(c[i + 2]))
                 else -> SweepGradient(x, y, colors, stops)
@@ -353,4 +363,11 @@ internal class Haze(val id: Int) {
   }
 """
     }
+}
+
+/** [n] extended sRGB colours from their parts (red, green, blue, alpha each) as ColorLongs. For Android 8 and later. */
+internal fun wideColors(n: Int, part: (Int) -> Float): LongArray? {
+    if (Build.VERSION.SDK_INT < 26) return null
+    val space = android.graphics.ColorSpace.get(android.graphics.ColorSpace.Named.EXTENDED_SRGB)
+    return LongArray(n) { android.graphics.Color.pack(part(4 * it), part(4 * it + 1), part(4 * it + 2), part(4 * it + 3).coerceIn(0f, 1f), space) }
 }
