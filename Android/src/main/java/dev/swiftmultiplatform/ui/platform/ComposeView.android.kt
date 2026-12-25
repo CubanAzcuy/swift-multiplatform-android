@@ -791,6 +791,7 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
             42 -> i += 2 + c[i + 1]
             43 -> i += 23
             44 -> i += 2
+            45 -> i += 116
             else -> error("command ${c[i]}")
         }
         before?.let { drop(l, it) }
@@ -854,6 +855,7 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
             7 -> { Bridge.pictures.remove(w.get(i + 1)); i += 2 }
             10 -> { dev.swiftmultiplatform.foundation.OverscrollEffects.remove(w.get(i + 1)); i += 2 }
             12 -> { dev.swiftmultiplatform.ui.graphics.RuntimeShaders.free(w.get(i + 1)); i += 2 }
+            13 -> { if (Build.VERSION.SDK_INT >= 34) dev.swiftmultiplatform.ui.graphics.MeshGradientRendererV34Impl.free(w.get(i + 1)); i += 2 }
             8 -> { val n = w.get(i + 1); c = IntArray(n + 1) { w.get(i + 1 + it) }; readPath(0); free = Path(path); i += 2 + n }
             6 -> { val from = i + 2; roots = IntArray(w.get(i + 1)) { w.get(from + it) }; i = from + roots.size }
             60 -> { val from = i + 2; val n = w.get(i + 1) * dev.swiftmultiplatform.ui.window.WindowEntry.SIZE; windows.update(IntArray(n) { w.get(from + it) }, drawing); i = from + n }
@@ -1086,6 +1088,10 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
                 matrix.setValues(m9); cv.concat(matrix)
                 m9[6] = 0f; m9[7] = 0f
                 cv.translate(g(i + 21), g(i + 22)); i += 23
+            }
+            45 -> {      // one patch of a mesh gradient (Android 14, as Swift chooses)
+                if (Build.VERSION.SDK_INT >= 34) dev.swiftmultiplatform.ui.graphics.MeshGradientRendererV34Impl.of(c[i + 1]).draw(cv, c, i, blend)
+                i += 116
             }
             44 -> { appZ = c[i + 1] != 0; if (appZ) cv.enableZ() else cv.disableZ(); i += 2 }
             17 -> {
