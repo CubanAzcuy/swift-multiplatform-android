@@ -1320,6 +1320,9 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
     private fun end() {
         if (!started) return
         contentCapture?.setStarted(false)
+        // The view may stay attached: Back, the frame timings and a dialog's bar icons are given back.
+        updateBack(false); watchFrames(false)
+        if (Build.VERSION.SDK_INT >= 30 && iconsBefore >= 0) { windowInsetsController?.setSystemBarsAppearance(iconsBefore and LIGHT_BARS, LIGHT_BARS); iconsBefore = -1 }
         windows.dismissAll(); area.fill(0)
         mine { savedState = Bridge.save(); started = false; wraps = false; Bridge.stop() }
         treeState.dispose()

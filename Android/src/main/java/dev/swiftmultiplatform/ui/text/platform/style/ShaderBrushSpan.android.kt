@@ -49,7 +49,7 @@ internal class ShaderBrushSpan(private val kind: Int, private val tile: Int, pri
         }
         var fx = places[0]; var fy = places[1]
         if (fx == Float.NEGATIVE_INFINITY) { fx = width / 2; fy = height / 2 } else { fx = x(fx); fy = y(fy) }
-        val mode = Shader.TileMode.entries[tile and 0xff]
+        val mode = dev.swiftmultiplatform.haze.Haze.tileMode(tile and 0xff)     // DECAL is Android 12's
         val long = wide.takeIf { android.os.Build.VERSION.SDK_INT >= 29 }
         fun radius() = maxOf(if (places[2].isInfinite()) minOf(width, height) / 2 else places[2], 0.01f)
         shader = when (kind) {

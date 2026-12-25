@@ -23,6 +23,9 @@ internal class Haze(val id: Int) {
     /** Sources that hold this effect: drawing them here would never end. */
     var left = HashSet<Int>()
     private var made: IntArray? = null
+    // One program each, as the glass keeps them: an effect keeps a copy of the values, and compiling anew for each radius or size shows.
+    private var noiseTint: RuntimeShader? = null
+    private val passes = arrayOfNulls<RuntimeShader>(2)
     private fun f(i: Int) = Float.fromBits(words[i])
 
     // The places of the values: see HazeBlur.android.swift.
@@ -80,7 +83,7 @@ internal class Haze(val id: Int) {
         val styleMask = if (shaders) progressive else null
         val single = tints.singleOrNull()
         val styled = if (shaders && noise > 0 && progressive == null && mask == null && single?.kind == 0 && single.mode == BlendMode.SRC_OVER && Color.alpha(single.color) > 1) {
-            val s = RuntimeShader(COMBINED_NOISE_TINT_SKSL)
+            val s = noiseTint ?: RuntimeShader(COMBINED_NOISE_TINT_SKSL).also { noiseTint = it }
             s.setInputShader("noise", noiseShader(context)); s.setFloatUniform("noiseAlpha", noise); s.setColorUniform("tintColor", single.color)
             createChainEffect(createRuntimeShaderEffect(s, "content"), blur)
         } else {
@@ -108,7 +111,7 @@ internal class Haze(val id: Int) {
     }
     @TargetApi(33) private fun progressiveBlur(radius: Float, mask: Shader, sx: Float, sy: Float): RenderEffect {
         val ox = -l * sx; val oy = -t * sy
-        fun pass(vertical: Boolean) = createRuntimeShaderEffect(RuntimeShader(progressiveBlurSksl(vertical)).apply {
+        fun pass(vertical: Boolean) = createRuntimeShaderEffect((passes[if (vertical) 1 else 0] ?: RuntimeShader(progressiveBlurSksl(vertical)).also { passes[if (vertical) 1 else 0] = it }).apply {
             setFloatUniform("blurRadius", radius)
             setFloatUniform("crop", ox.coerceIn(0f, width.toFloat()), oy.coerceIn(0f, height.toFloat()), (ox + w * sx).coerceIn(0f, width.toFloat()), (oy + h * sy).coerceIn(0f, height.toFloat()))
             setFloatUniform("maskOrigin", ox, oy); setFloatUniform("edgeRepeat", if (f(11) < 1) 1f else 0f); setInputShader("mask", mask)

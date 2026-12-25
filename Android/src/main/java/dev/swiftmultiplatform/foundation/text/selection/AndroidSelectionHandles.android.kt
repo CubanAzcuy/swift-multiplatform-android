@@ -56,7 +56,7 @@ private class HandleView(private val host: ComposeView, private val kind: Int) :
         gravity = Gravity.START or Gravity.TOP
         flags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
             WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH or WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM
-        type = WindowManager.LayoutParams.TYPE_APPLICATION_PANEL
+        type = WindowManager.LayoutParams.TYPE_APPLICATION_SUB_PANEL
         width = target; height = target; format = PixelFormat.TRANSLUCENT; title = "Pop-Up Window"
     }
     /** [x], [y]: the bottom of the cursor or of the selection's end, in the host view. */

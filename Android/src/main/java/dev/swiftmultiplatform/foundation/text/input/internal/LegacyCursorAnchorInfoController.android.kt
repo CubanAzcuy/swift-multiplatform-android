@@ -60,10 +60,13 @@ internal class LegacyCursorAnchorInfoController(private val view: ComposeView) {
 
     private fun update() {
         val imm = view.context.getSystemService(InputMethodManager::class.java)
-        if (!imm.isActive(view)) return
+        // In a dialog or popup the keyboard serves that window's view.
+        if (!imm.isActive(view.inputView)) return
         val (words, text) = view.mine {
             val n = Bridge.cursorAnchor()
-            IntArray(n) { Bridge.words.get(it) } to Bridge.imeText()
+            val w = IntArray(n) { Bridge.words.get(it) }
+            // The text is only for the composing range: not copied on every frame without one.
+            w to (if (includeCharacterBounds && n > 3 && w[2] >= 0 && w[2] < w[3]) Bridge.imeText() else "")
         }
         if (words.isEmpty()) return
         fun f(i: Int) = Float.fromBits(words[i])
@@ -77,7 +80,7 @@ internal class LegacyCursorAnchorInfoController(private val view: ComposeView) {
         val info = builder.build(words, text, matrix, includeInsertionMarker, includeCharacterBounds, includeEditorBounds, includeLineBounds)
         if (!hasPendingImmediateRequest && info == sent) return
         sent = info
-        imm.updateCursorAnchorInfo(view, info)
+        imm.updateCursorAnchorInfo(view.inputView, info)
         hasPendingImmediateRequest = false
     }
 }

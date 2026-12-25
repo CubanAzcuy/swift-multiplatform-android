@@ -27,6 +27,8 @@ import kotlin.math.roundToInt
 internal class NestedScrollInteropConnection(view: View) {
     private val nestedScrollChildHelper = NestedScrollingChildHelper(view).apply { isNestedScrollingEnabled = true }
     private val consumedScrollCache = IntArray(2)
+    // Parents that look for a nested scrolling child (a bottom sheet) ask the view itself.
+    init { ViewCompat.setNestedScrollingEnabled(view, true) }
 
     /** 0 before a scroll, 1 after it, 2 before a fling, 3 after it. Two floats: what the views took. */
     fun ask(kind: Int, x: Float, y: Float, consumedX: Float, consumedY: Float, isTouch: Boolean): Long = when (kind) {

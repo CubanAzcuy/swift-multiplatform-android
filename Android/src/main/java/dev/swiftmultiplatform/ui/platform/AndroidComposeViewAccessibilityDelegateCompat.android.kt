@@ -118,6 +118,7 @@ internal class Node(val id: Int, var parent: Node?) {
     var extras: List<Extra> = emptyList(); var looks: List<TextLook> = emptyList()
     var textColor: Int? = null; var linkColor: Int? = null; var backgroundColor: Int? = null
     /** IsSensitiveData of the merged configuration. */
+    val obfuscated: Boolean get() = password && !passwordShown
     val sensitiveData: Boolean get() = sensitive || merging && !clearing && children.any { !it.isFake && !it.merging && it.sensitiveData }
     var actions = 0; val labels = SparseArray<String>(); var customActions: List<String> = emptyList()
     var children: List<Node> = emptyList()
@@ -222,8 +223,16 @@ internal class AndroidComposeViewAccessibilityDelegateCompat(private val view: C
         stale = false
         val w = view.readSemantics() ?: return
         root = Parser(w).read(top, if (owner === view) view.windowNodes else emptyList())
+        spreadHidden(root!!, false)
         current = uncovered(root!!)
         setTraversalValues()
+    }
+
+    /** What is under a merging node that is hidden is hidden too (getAllUncoveredSemanticsNodesToIntObjectMap). */
+    private fun spreadHidden(n: Node, inHidden: Boolean) {
+        val hide = inHidden || n.merging && n.hidden
+        if (inHidden) n.hidden = true
+        for (c in n.children) spreadHidden(c, hide)
     }
 
     private class Parser(private val w: java.nio.IntBuffer) {
@@ -497,13 +506,14 @@ internal class AndroidComposeViewAccessibilityDelegateCompat(private val view: C
         if (n.testTagAsResourceId) info.viewIdResourceName = n.testTag
         n.error?.let { info.isContentInvalid = true; info.error = it }
         if (Build.VERSION.SDK_INT >= 30) info.stateDescription = n.stateText
+        else info.extras.putCharSequence("androidx.view.accessibility.AccessibilityNodeInfoCompat.STATE_DESCRIPTION_KEY", n.stateText)     // where TalkBack looks on Android 10
         info.isCheckable = n.isCheckable
         if (n.toggle >= 0) info.isChecked = n.toggle == 1
         if (n.selected >= 0) { if (role == Role.Tab) info.isSelected = n.selected == 1 else info.isChecked = n.selected == 1 }
         if (!n.merging || n.children.isEmpty()) info.contentDescription = n.contentDescription
         info.isHeading = n.heading
         if (id != HOST_VIEW_ID) drawingOrder[n.id]?.let { info.drawingOrder = it }
-        info.isPassword = n.password && !n.passwordShown; info.isEditable = n.editable; info.maxTextLength = n.maxTextLength; info.isEnabled = n.enabled
+        info.isPassword = n.obfuscated; info.isEditable = n.editable; info.maxTextLength = n.maxTextLength; info.isEnabled = n.enabled
         n.hintText?.let { info.hintText = it }
         if (n.textEntryKey) info.isTextEntryKey = true
         info.isFocusable = n.focused >= 0
@@ -869,9 +879,11 @@ internal class AndroidComposeViewAccessibilityDelegateCompat(private val view: C
     private fun hitTest(x: Int, y: Int): Int {
         update()
         fun find(n: Node): Int? {
-            if (n.isFake || !n.touch.contains(x, y)) return null
-            if (n.nativeView >= 0) { hoveredInterop = true; return InvalidId }
+            if (n.isFake) return null
+            // Children first: they may be drawn outside their parent's box.
             for (c in n.children.asReversed()) find(c)?.let { return it }
+            if (!n.touch.contains(x, y)) return null
+            if (n.nativeView >= 0) { hoveredInterop = true; return InvalidId }
             return if (n.isImportant) virtualId(n) else null
         }
         return root?.let(::find) ?: InvalidId
@@ -941,7 +953,7 @@ internal class AndroidComposeViewAccessibilityDelegateCompat(private val view: C
     private fun event(id: Int, type: Int): AccessibilityEvent {
         val e = AccessibilityEvent.obtain(type)
         e.isEnabled = true; e.className = ClassName; e.packageName = view.context.packageName; e.setSource(owner, id)
-        current[id]?.let { e.isPassword = it.first.password }
+        current[id]?.let { e.isPassword = it.first.obfuscated; if (Build.VERSION.SDK_INT >= 34) e.isAccessibilityDataSensitive = it.first.sensitiveData }
         return e
     }
     private fun send(e: AccessibilityEvent) { if (isEnabled) owner.parent?.requestSendAccessibilityEvent(owner, e) }
@@ -975,7 +987,7 @@ internal class AndroidComposeViewAccessibilityDelegateCompat(private val view: C
 
     private fun properties(id: Int, n: Node, o: Node) {
         fun content(change: Int, description: String? = null) = send(id, AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED, change, description)
-        val state = if (Build.VERSION.SDK_INT >= 30) AccessibilityEvent.CONTENT_CHANGE_TYPE_STATE_DESCRIPTION else 0
+        val state = AccessibilityEvent.CONTENT_CHANGE_TYPE_STATE_DESCRIPTION     // on every version, as Compose's
         if (n.paneTitle != null && o.paneTitle != null && n.paneTitle != o.paneTitle) pane(id, AccessibilityEvent.CONTENT_CHANGE_TYPE_PANE_TITLE, n.paneTitle)
         if (n.stateDescription != null && n.stateDescription != o.stateDescription) { content(state); content(0) }
         if (n.toggle >= 0 && n.toggle != o.toggle) { content(if (Build.VERSION.SDK_INT >= 36) 0x2000 else state); content(0) }
@@ -1011,7 +1023,7 @@ internal class AndroidComposeViewAccessibilityDelegateCompat(private val view: C
         val old = o.editableText ?: ""; val new = n.editableText ?: ""; val m = min(old.length, new.length); val shown = new.take(ParcelSafeTextLength)
         var a = 0; while (a < m && old[a] == new[a]) a++
         var b = 0; while (b < m - a && old[old.length - 1 - b] == new[new.length - 1 - b]) b++
-        val switched = o.editableText != null && n.password != o.password
+        val switched = o.editableText != null && n.obfuscated != o.obfuscated
         val e = event(id, if (switched) AccessibilityEvent.TYPE_VIEW_TEXT_SELECTION_CHANGED else AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED)
         if (switched) { e.fromIndex = 0; e.toIndex = 0; e.itemCount = new.length }
         else { e.fromIndex = a; e.removedCount = old.length - b - a; e.addedCount = new.length - b - a; e.beforeText = old }
@@ -1024,6 +1036,7 @@ internal class AndroidComposeViewAccessibilityDelegateCompat(private val view: C
             e.textChangeTypes = e.textChangeTypes or types
         }
         send(e)
+        if (switched) { e.fromIndex = n.selectionStart; e.toIndex = n.selectionEnd; send(e) }
     }
 
     private fun pane(id: Int, change: Int, title: String?) {

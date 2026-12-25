@@ -42,7 +42,9 @@ internal fun parcelValue(text: String): Any? {
     return try {
         val bytes = Base64.decode(text, Base64.NO_WRAP)
         p.unmarshall(bytes, 0, bytes.size); p.setDataPosition(0)
-        p.readParcelable<Parcelable>(SaveableStateRegistryWrapper::class.java.classLoader)
+        val loader = SaveableStateRegistryWrapper::class.java.classLoader
+        // A Bundle reads what is in it later, with its own loader: the boot one until told the app's.
+        p.readParcelable<Parcelable>(loader).also { (it as? Bundle)?.classLoader = loader }
     } catch (e: RuntimeException) { android.util.Log.w("Compose", "Can't restore a saved value", e); null } finally { p.recycle() }
 }
 
