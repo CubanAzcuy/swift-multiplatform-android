@@ -194,7 +194,8 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
         val type = if (!started) 0 else when (val icon = Bridge.pointerIcon(e.getX(pointerIndex), e.getY(pointerIndex), stylus)) {
             1 -> android.view.PointerIcon.TYPE_TEXT; 2 -> android.view.PointerIcon.TYPE_HAND; 3 -> android.view.PointerIcon.TYPE_CROSSHAIR; 0 -> 0; else -> icon
         }
-        if (type != 0) android.view.PointerIcon.getSystemIcon(context, type) else super.onResolvePointerIcon(e, pointerIndex)
+        if (type >= dev.swiftmultiplatform.ui.input.pointer.PointerIcons.FIRST) dev.swiftmultiplatform.ui.input.pointer.PointerIcons.get(type)
+        else if (type != 0) android.view.PointerIcon.getSystemIcon(context, type) else super.onResolvePointerIcon(e, pointerIndex)
     }
     private var semanticsBuffer: ByteBuffer? = null
     /** Swift's current semantics tree, or null before the first frame. */

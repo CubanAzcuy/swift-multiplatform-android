@@ -52,7 +52,7 @@ internal class ViewTreeSavedState(private val view: View, private val save: () -
     /** Registers with the tree's registry and returns what was saved before. */
     fun restore(): ByteArray? {
         val found = view.findViewTreeSavedStateRegistryOwner()?.savedStateRegistry ?: return null
-        key = "SaveableStateRegistry:${(view.parent as? View)?.id ?: View.NO_ID}"
+        key = "SaveableStateRegistry:${view.id}"
         val restored = if (found.isRestored) found.consumeRestoredStateForKey(key)?.getByteArray("swift") else null
         try {
             found.registerSavedStateProvider(key) { Bundle().apply { putByteArray("swift", save()) } }

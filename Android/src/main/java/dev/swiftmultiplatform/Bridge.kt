@@ -180,7 +180,7 @@ object Bridge {
     /** Leaves what a CursorAnchorInfo is built from in [words]; returns how many words. */
     @JvmStatic external fun cursorAnchor(): Int
     /** Content from the keyboard that is not text, as ClipDatas' string. */
-    @JvmStatic external fun commitContent(clip: String): Boolean
+    @JvmStatic external fun commitContent(clip: String, linkUri: String?, extras: String): Boolean
     @JvmStatic private external fun imeField(what: Int): String?
     @JvmStatic external fun key(code: Int, meta: Int, unicode: Int, down: Boolean): Boolean
     /** The focused field's text as shown, and its selection and options (null when no field is focused). */
