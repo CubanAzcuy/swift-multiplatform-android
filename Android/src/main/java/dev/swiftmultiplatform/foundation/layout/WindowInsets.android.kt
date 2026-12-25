@@ -14,10 +14,12 @@
  * limitations under the License.
  */
 
-// Modified for SwiftMultiplatform: InsetsListener on Android's own classes instead of androidx.core; the values go to Swift's WindowInsetsHolder.
+// Modified for SwiftMultiplatform: InsetsListener on Android's own classes instead of androidx.core; the values go to Swift's WindowInsetsHolder. It also keeps what ui's
+// WindowInsetsWatcher does: the course of the animation of each kind, and the cutouts' bounds and outline.
 package dev.swiftmultiplatform
 
 import android.graphics.Insets
+import android.graphics.Path
 import android.os.Build
 import android.view.View
 import android.view.WindowInsets
@@ -30,27 +32,78 @@ internal class InsetsListener(private val view: ComposeView) : View.OnApplyWindo
      * always want the current one. On R a cancelled animation makes no further call, so there [run] is posted to find out.
      */
     var prepared = false
-    /** `true` if there is an animation in progress. */
-    var runningAnimation = false
+    /** The kinds that are animating. */
+    private var runningAnimationMask = 0
     var savedInsets: WindowInsets? = null
 
     init {
         view.setOnApplyWindowInsetsListener(this)
-        if (Build.VERSION.SDK_INT >= 30) view.setWindowInsetsAnimationCallback(Animation())
+        if (Build.VERSION.SDK_INT >= 30) setAnimationCallback()
     }
 
-    private inner class Animation : WindowInsetsAnimation.Callback(DISPATCH_MODE_CONTINUE_ON_SUBTREE) {
-        override fun onPrepare(animation: WindowInsetsAnimation) { prepared = true; runningAnimation = true }
-        override fun onStart(animation: WindowInsetsAnimation, bounds: WindowInsetsAnimation.Bounds): WindowInsetsAnimation.Bounds { prepared = false; return bounds }
-        override fun onProgress(insets: WindowInsets, runningAnimations: MutableList<WindowInsetsAnimation>): WindowInsets { update(insets); return insets }
+    /** [ComposeView.consumeWindowInsets]: what the views under this one are told of the insets. */
+    fun setAnimationCallback() {
+        if (Build.VERSION.SDK_INT >= 30) view.setWindowInsetsAnimationCallback(Animation(
+            if (view.consumeWindowInsets) WindowInsetsAnimation.Callback.DISPATCH_MODE_STOP else WindowInsetsAnimation.Callback.DISPATCH_MODE_CONTINUE_ON_SUBTREE))
+    }
+
+    private inner class Animation(mode: Int) : WindowInsetsAnimation.Callback(mode) {
+        override fun onPrepare(animation: WindowInsetsAnimation) { prepared = true }
+        override fun onStart(animation: WindowInsetsAnimation, bounds: WindowInsetsAnimation.Bounds): WindowInsetsAnimation.Bounds {
+            prepared = false
+            if (animation.durationMillis != 0L) {
+                runningAnimationMask = runningAnimationMask or animation.typeMask
+                startCourses(animation)
+            }
+            return bounds
+        }
+        override fun onProgress(insets: WindowInsets, runningAnimations: MutableList<WindowInsetsAnimation>): WindowInsets {
+            for (a in runningAnimations) if (a.typeMask and runningAnimationMask != 0) setCourse(a)
+            update(insets)
+            return consumed(insets)
+        }
         override fun onEnd(animation: WindowInsetsAnimation) {
             prepared = false
-            runningAnimation = false
+            val type = animation.typeMask
+            runningAnimationMask = runningAnimationMask and type.inv()
+            types.forEachIndexed { k, t -> if (type and t != 0) values[COURSES + k * COURSE] = 0 }
+            val allFinished = runningAnimationMask == 0
             val insets = savedInsets
-            if (animation.durationMillis > 0L && insets != null) { updateImeAnimationSource(insets); updateImeAnimationTarget(insets); update(insets) }
-            savedInsets = null
+            if (insets != null) {
+                if (allFinished || type and WindowInsets.Type.ime() != 0) { updateImeAnimationSource(insets); updateImeAnimationTarget(insets) }
+                if (allFinished) update(insets)
+            }
+            if (allFinished) savedInsets = null
+            send()
         }
     }
+
+    /** Where each kind the animation moves is, and where it goes (WindowInsetsWatcher.onStart). */
+    private fun startCourses(animation: WindowInsetsAnimation) {
+        if (Build.VERSION.SDK_INT < 30) return
+        val target = savedInsets ?: return
+        types.forEachIndexed { k, t ->
+            if (animation.typeMask and t == 0) return@forEachIndexed
+            val to = target.getInsets(t); val o = COURSES + k * COURSE; val c = k * 4
+            if (to.left == values[c] && to.top == values[c + 1] && to.right == values[c + 2] && to.bottom == values[c + 3]) return@forEachIndexed
+            values[o] = 1
+            for (i in 0..3) values[o + 4 + i] = values[c + i]
+            values[o + 8] = to.left; values[o + 9] = to.top; values[o + 10] = to.right; values[o + 11] = to.bottom
+        }
+        setCourse(animation)
+    }
+    private fun setCourse(animation: WindowInsetsAnimation) {
+        if (Build.VERSION.SDK_INT < 30) return
+        types.forEachIndexed { k, t ->
+            val o = COURSES + k * COURSE
+            if (animation.typeMask and t == 0 || values[o] == 0) return@forEachIndexed
+            values[o + 1] = animation.interpolatedFraction.toRawBits()
+            values[o + 2] = animation.durationMillis.toInt()
+            values[o + 3] = animation.alpha.toRawBits()
+        }
+    }
+    private fun consumed(insets: WindowInsets): WindowInsets =
+        if (Build.VERSION.SDK_INT >= 30 && view.consumeWindowInsets) WindowInsets.CONSUMED else insets
 
     override fun onApplyWindowInsets(v: View, insets: WindowInsets): WindowInsets {
         // The latest we have seen, so that onEnd uses it.
@@ -58,23 +111,26 @@ internal class InsetsListener(private val view: ComposeView) : View.OnApplyWindo
         updateImeAnimationTarget(insets)
         if (prepared) {
             if (Build.VERSION.SDK_INT == Build.VERSION_CODES.R) view.post(this)
-        } else if (!runningAnimation) {
+        } else if (runningAnimationMask == 0) {
             // While an animation runs, onProgress updates the insets.
             updateImeAnimationSource(insets)
             update(insets)
         }
         send()
-        return insets
+        return consumed(insets)
     }
     override fun run() {
         if (!prepared) return
         prepared = false
-        runningAnimation = false
+        runningAnimationMask = 0
+        for (k in 0 until 9) values[COURSES + k * COURSE] = 0
         savedInsets?.let { updateImeAnimationSource(it); update(it); savedInsets = null }
     }
 
-    // Four numbers for each kind in Swift's order (WindowInsetsHolder.Kind), then which of the first nine are visible.
-    private val values = IntArray(17 * 4 + 1)
+    // Four numbers for each kind in Swift's order (WindowInsetsHolder.Kind), then which of the first nine are visible; for each of those
+    // nine its animation (running, fraction, duration, alpha, source, target); the cutouts' bounds (count, four each); and the cutout's
+    // outline (count, three each: whether a new contour starts, x, y).
+    private var values = IntArray(PATH + 1)
     private fun put(kind: Int, i: Insets) { val o = kind * 4; values[o] = i.left; values[o + 1] = i.top; values[o + 2] = i.right; values[o + 3] = i.bottom }
     fun send() { view.sendInsets(values) }
     private fun updateImeAnimationSource(i: WindowInsets) = put(10, ime(i))
@@ -83,8 +139,30 @@ internal class InsetsListener(private val view: ComposeView) : View.OnApplyWindo
     private fun ime(i: WindowInsets): Insets = if (Build.VERSION.SDK_INT >= 30) i.getInsets(WindowInsets.Type.ime())
         else if (i.systemWindowInsetBottom > i.stableInsetBottom) Insets.of(0, 0, 0, i.systemWindowInsetBottom) else Insets.NONE
 
+    private var cutoutSeen: Any? = null
+    private fun updateCutout(i: WindowInsets) {
+        val cutout = if (Build.VERSION.SDK_INT >= 28) i.displayCutout else null
+        if (cutout == cutoutSeen) return
+        cutoutSeen = cutout
+        val rects = if (Build.VERSION.SDK_INT >= 28) cutout?.boundingRects ?: emptyList() else emptyList()
+        values[CUTOUTS] = minOf(rects.size, MAX_CUTOUTS)
+        rects.take(MAX_CUTOUTS).forEachIndexed { k, r -> val o = CUTOUTS + 1 + k * 4; values[o] = r.left; values[o + 1] = r.top; values[o + 2] = r.right; values[o + 3] = r.bottom }
+        val path: Path? = if (Build.VERSION.SDK_INT >= 31) cutout?.cutoutPath else null
+        // Lines no further than half a pixel from the curves. Where the fraction stays, a new contour starts.
+        val points = path?.approximate(0.5f) ?: FloatArray(0)
+        val n = points.size / 3
+        if (values.size != PATH + 1 + n * 3) values = values.copyOf(PATH + 1 + n * 3)
+        values[PATH] = n
+        for (p in 0 until n) {
+            values[PATH + 1 + p * 3] = if (p == 0 || points[p * 3] == points[p * 3 - 3]) 1 else 0
+            values[PATH + 2 + p * 3] = points[p * 3 + 1].toRawBits()
+            values[PATH + 3 + p * 3] = points[p * 3 + 2].toRawBits()
+        }
+    }
+
     @Suppress("DEPRECATION")
     private fun update(i: WindowInsets) {
+        updateCutout(i)
         if (Build.VERSION.SDK_INT >= 30) {
             var visible = 0
             types.forEachIndexed { k, t -> put(k, i.getInsets(t)); if (i.isVisible(t)) visible = visible or (1 shl k) }
@@ -104,6 +182,11 @@ internal class InsetsListener(private val view: ComposeView) : View.OnApplyWindo
         send()
     }
     private companion object {
+        const val COURSES = 17 * 4 + 1
+        const val COURSE = 12
+        const val CUTOUTS = COURSES + 9 * COURSE
+        const val MAX_CUTOUTS = 4
+        const val PATH = CUTOUTS + 1 + MAX_CUTOUTS * 4
         val types by lazy { intArrayOf(
             WindowInsets.Type.captionBar(), WindowInsets.Type.displayCutout(), WindowInsets.Type.ime(), WindowInsets.Type.mandatorySystemGestures(),
             WindowInsets.Type.navigationBars(), WindowInsets.Type.statusBars(), WindowInsets.Type.systemBars(), WindowInsets.Type.systemGestures(),

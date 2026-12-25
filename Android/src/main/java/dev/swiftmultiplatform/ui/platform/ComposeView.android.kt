@@ -381,6 +381,10 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
     }
 
     private val insetsListener = InsetsListener(this)
+
+    /** AbstractComposeView.consumeWindowInsets: whether the views under this one are told that the insets are used up. */
+    var consumeWindowInsets = false
+        set(value) { if (field != value) { field = value; insetsListener.setAnimationCallback(); requestApplyInsets() } }
     internal fun sendInsets(values: IntArray) { if (started) mine { Bridge.writeWords(values); Bridge.insets() } }
 
     /** Under a dialog the bars' icons are light, as Compose's dialog window makes them. */
