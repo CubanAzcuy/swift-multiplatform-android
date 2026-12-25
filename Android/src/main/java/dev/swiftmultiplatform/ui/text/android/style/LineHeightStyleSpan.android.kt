@@ -23,7 +23,7 @@ import kotlin.math.ceil
 /** Sets the height of the lines. [topRatio]: how much of the difference goes above the text, or -1 for in proportion. */
 internal class LineHeightStyleSpan(
     private val lineHeight: Float, private val startIndex: Int, private val endIndex: Int,
-    private val trimFirstLineTop: Boolean, private val trimLastLineBottom: Boolean, private val topRatio: Float,
+    private val trimFirstLineTop: Boolean, val trimLastLineBottom: Boolean, private val topRatio: Float,
     /** 0 fixed, 1 minimum, 2 tight, 3 per line. */
     val mode: Int = 0,
 ) : android.text.style.LineHeightSpan {
@@ -34,6 +34,10 @@ internal class LineHeightStyleSpan(
     /** Room to add around the text when the line height is less than the font's, so that nothing is cut off (TextLayout's getLineHeightPaddings). */
     var topPadding = 0; private set
     var bottomPadding = 0; private set
+
+    /** The same span for another stretch of text. */
+    fun copy(startIndex: Int, endIndex: Int, trimFirstLineTop: Boolean) =
+        LineHeightStyleSpan(lineHeight, startIndex, endIndex, trimFirstLineTop, trimLastLineBottom, topRatio, mode)
 
     override fun chooseHeight(text: CharSequence, start: Int, end: Int, spanStartVertical: Int, lineHeight: Int, fontMetricsInt: FontMetricsInt) {
         if (mode == 3) return chooseHeightPerLine(start, end, fontMetricsInt)
