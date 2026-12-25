@@ -131,6 +131,7 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
         if (accessibility.dispatchHoverEvent(e)) return@mine true
         if (started && e.getToolType(0) == MotionEvent.TOOL_TYPE_MOUSE) {
             val exit = e.actionMasked == MotionEvent.ACTION_HOVER_EXIT
+            motionEventAdapter.hover = android.graphics.PointF(e.x, e.y)
             // AndroidComposeView: Android sends an exit right before a press too. It waits, and a press that follows drops it.
             if (exit && e.x >= 0 && e.x <= width && e.y >= 0 && e.y <= height) {
                 if (e.buttonState == 0) { hoverExit?.let(::removeCallbacks); hoverExit = hoverGone(e.x, e.y).also { postDelayed(it, 8) } }
@@ -153,6 +154,14 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
             if (Bridge.mouse(0, e.x, e.y, e.getAxisValue(MotionEvent.AXIS_HSCROLL), e.getAxisValue(MotionEvent.AXIS_VSCROLL), c.scaledHorizontalScrollFactor, c.scaledVerticalScrollFactor)) return@mine true
         }
         super.onGenericMotionEvent(e)
+    }
+    private val indirectPointers by lazy { dev.swiftmultiplatform.ui.input.indirect.IndirectPointers(this) }
+    override fun dispatchGenericMotionEvent(e: MotionEvent): Boolean {
+        if (started && isAttachedToWindow && e.actionMasked != MotionEvent.ACTION_SCROLL && e.isFromSource(android.view.InputDevice.SOURCE_TOUCH_NAVIGATION)) {
+            mine { indirectPointers.dispatch(e) }
+            return true
+        }
+        return super.dispatchGenericMotionEvent(e)
     }
     override fun onResolvePointerIcon(e: MotionEvent, pointerIndex: Int): android.view.PointerIcon? = mine {
         val type = if (!started) 0 else when (val icon = Bridge.pointerIcon(e.getX(pointerIndex), e.getY(pointerIndex))) {

@@ -118,6 +118,10 @@ object Bridge {
     }
     @JvmStatic external fun frame(buffer: ByteBuffer, nanos: Long): Int
     @JvmStatic external fun copy(buffer: ByteBuffer): Int
+    @JvmStatic external fun indirect(action: Int, changed: Int, count: Int, uptime: Long, axis: Int): Boolean
+    @JvmStatic external fun moveFocus(forward: Boolean)
+    /** `phase`: PanStart, PanMove, PanEnd, ScaleStart, ScaleChange, ScaleEnd. Pixels. True if something used it. */
+    @JvmStatic external fun trackpad(phase: Int, x: Float, y: Float, panX: Float, panY: Float, scale: Float, uptime: Long): Boolean
     /** Bit 0: something here takes the gesture. Bit 1: something here moved with a finger. */
     @JvmStatic external fun touch(action: Int, changed: Int, count: Int, uptime: Long): Int
     fun writeWindow(w: Int, h: Int, density: Float, fontScale: Float, flags: Int, dialogWidth: Int, folds: IntArray, touch: IntArray) {

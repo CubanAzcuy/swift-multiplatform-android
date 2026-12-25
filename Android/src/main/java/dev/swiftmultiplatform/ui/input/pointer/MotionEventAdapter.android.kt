@@ -30,8 +30,52 @@ internal class MotionEventAdapter {
     private var previousToolType = -1
     private var previousSource = -1
 
+    /** Where the mouse last hovered: a trackpad's pinch is at the cursor. */
+    var hover: android.graphics.PointF? = null
+    private var panning = false
+    private var pinching = false
+    private var cursorX = 0f
+    private var cursorY = 0f
+
+    /** A trackpad's swipe or pinch comes as a finger that isn't there: Compose makes Pan and Scale events of it, at the cursor. */
+    private fun trackpad(e: MotionEvent): Int? {
+        if (android.os.Build.VERSION.SDK_INT < 34) return null
+        val action = e.actionMasked
+        val swipe = e.classification == CLASSIFICATION_TWO_FINGER_SWIPE || panning
+        val pinch = !swipe && e.classification == CLASSIFICATION_PINCH && (if (action == ACTION_DOWN) hover != null else pinching)
+        if (action == ACTION_DOWN) { panning = false; pinching = false }
+        if (!swipe && !pinch) return null
+        if (action == ACTION_DOWN || (!panning && !pinching)) {
+            cursorX = if (pinch) hover?.x ?: e.getX(0) else e.getX(0)
+            cursorY = if (pinch) hover?.y ?: e.getY(0) else e.getY(0)
+        }
+        panning = swipe; pinching = pinch
+        val phase = when (action) {
+            ACTION_DOWN -> if (swipe) 0 else 3
+            ACTION_POINTER_DOWN -> if (swipe) 0 else 4
+            ACTION_UP, ACTION_CANCEL -> if (swipe) 2 else 5
+            ACTION_POINTER_UP -> if (swipe) 2 else 4
+            ACTION_MOVE -> if (swipe) 1 else 4
+            else -> return 0
+        }
+        fun scale(v: Float) = if (v > 0) v else 1f
+        var used = false
+        for (h in 0 until e.historySize) {
+            used = Bridge.trackpad(if (swipe) 1 else 4, cursorX, cursorY,
+                if (swipe) e.getHistoricalAxisValue(AXIS_GESTURE_SCROLL_X_DISTANCE, 0, h) else 0f,
+                if (swipe) e.getHistoricalAxisValue(AXIS_GESTURE_SCROLL_Y_DISTANCE, 0, h) else 0f,
+                scale(e.getHistoricalAxisValue(AXIS_GESTURE_PINCH_SCALE_FACTOR, 0, h)), e.getHistoricalEventTime(h)) || used
+        }
+        used = Bridge.trackpad(phase, cursorX, cursorY,
+            if (swipe) e.getAxisValue(AXIS_GESTURE_SCROLL_X_DISTANCE) else 0f, if (swipe) e.getAxisValue(AXIS_GESTURE_SCROLL_Y_DISTANCE) else 0f,
+            scale(e.getAxisValue(AXIS_GESTURE_PINCH_SCALE_FACTOR)), e.eventTime) || used
+        if (action == ACTION_UP || action == ACTION_CANCEL) { panning = false; pinching = false }
+        return if (used) 3 else 1
+    }
+
     /** Bits as [Bridge.touch] answers them. */
     fun send(e: MotionEvent): Int {
+        trackpad(e)?.let { return it }
         val action = when (e.actionMasked) {
             ACTION_DOWN, ACTION_POINTER_DOWN -> 0
             ACTION_UP, ACTION_POINTER_UP -> 1
