@@ -13,7 +13,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-// From androidx.compose.foundation 1.12.1. Changed here: reads the options Swift wrote, no hint locales or stylus handwriting.
+// Modified for SwiftMultiplatform: reads the options Swift wrote; no stylus handwriting.
 package dev.swiftmultiplatform.foundation.text.input.internal
 
 import android.os.Build
@@ -26,10 +26,10 @@ class ImeState(w: java.nio.IntBuffer) {
     val keyboardType = w.get(4); val imeAction = w.get(5); val capitalization = w.get(6)
     val autoCorrect = w.get(7) != 0; val singleLine = w.get(8) != 0
 }
-/** Same numbers as the Swift enums' cases in `imeState`. */
+/** Same numbers as the Swift enums' cases in `imeState`; 10 to 25 are Compose's own KeyboardType numbers. */
 private object Keyboard { const val ASCII = 1; const val NUMBER = 2; const val PHONE = 3; const val URI = 4; const val EMAIL = 5; const val PASSWORD = 6; const val NUMBER_PASSWORD = 7; const val DECIMAL = 8 }
 
-fun EditorInfo.update(text: CharSequence, s: ImeState) {
+fun EditorInfo.update(text: CharSequence, s: ImeState, strings: List<String> = emptyList()) {
     imeOptions = when (s.imeAction) {
         0 -> if (s.singleLine) EditorInfo.IME_ACTION_DONE else EditorInfo.IME_ACTION_UNSPECIFIED
         1 -> EditorInfo.IME_ACTION_NONE
@@ -40,6 +40,9 @@ fun EditorInfo.update(text: CharSequence, s: ImeState) {
         6 -> EditorInfo.IME_ACTION_NEXT
         else -> EditorInfo.IME_ACTION_DONE
     }
+    strings.getOrNull(0)?.takeIf { it.isNotEmpty() }?.let { privateImeOptions = it }
+    hintLocales = strings.getOrNull(1)?.takeIf { it.isNotEmpty() }?.let { android.os.LocaleList.forLanguageTags(it) }
+    if (strings.getOrNull(2) == "1") contentMimeTypes = arrayOf("*/*", "image/*", "video/*")
     inputType = when (s.keyboardType) {
         Keyboard.ASCII -> { imeOptions = imeOptions or EditorInfo.IME_FLAG_FORCE_ASCII; InputType.TYPE_CLASS_TEXT }
         Keyboard.NUMBER -> InputType.TYPE_CLASS_NUMBER
@@ -49,6 +52,22 @@ fun EditorInfo.update(text: CharSequence, s: ImeState) {
         Keyboard.PASSWORD -> InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
         Keyboard.NUMBER_PASSWORD -> InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD
         Keyboard.DECIMAL -> InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
+        10 -> InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
+        11 -> InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_POSTAL_ADDRESS
+        12 -> InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PERSON_NAME
+        13 -> InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_EMAIL_SUBJECT
+        14 -> InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_SHORT_MESSAGE
+        15 -> InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_LONG_MESSAGE
+        16 -> InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_FILTER
+        17 -> InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PHONETIC
+        18 -> InputType.TYPE_CLASS_DATETIME or InputType.TYPE_DATETIME_VARIATION_NORMAL
+        19 -> InputType.TYPE_CLASS_DATETIME or InputType.TYPE_DATETIME_VARIATION_DATE
+        20 -> InputType.TYPE_CLASS_DATETIME or InputType.TYPE_DATETIME_VARIATION_TIME
+        21 -> InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_SIGNED
+        22 -> InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL or InputType.TYPE_NUMBER_FLAG_SIGNED
+        23 -> InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD or InputType.TYPE_NUMBER_FLAG_DECIMAL
+        24 -> InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD or InputType.TYPE_NUMBER_FLAG_SIGNED
+        25 -> InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD or InputType.TYPE_NUMBER_FLAG_DECIMAL or InputType.TYPE_NUMBER_FLAG_SIGNED
         else -> InputType.TYPE_CLASS_TEXT
     }
     if (inputType and InputType.TYPE_MASK_CLASS == InputType.TYPE_CLASS_TEXT) {

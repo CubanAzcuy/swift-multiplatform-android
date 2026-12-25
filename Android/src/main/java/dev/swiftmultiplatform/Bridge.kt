@@ -133,6 +133,10 @@ object Bridge {
     /** 1 text, 2 hand, 3 crosshair, 0 nothing special. */
     @JvmStatic external fun pointerIcon(x: Float, y: Float): Int
     @JvmStatic external fun imeEdit(op: Int, a: Int, b: Int, text: String?): Boolean
+    /** Leaves what a CursorAnchorInfo is built from in [words]; returns how many words. */
+    @JvmStatic external fun cursorAnchor(): Int
+    /** Content from the keyboard that is not text, as ClipDatas' string. */
+    @JvmStatic external fun commitContent(clip: String): Boolean
     @JvmStatic private external fun imeField(what: Int): String?
     @JvmStatic external fun key(code: Int, meta: Int, unicode: Int, down: Boolean): Boolean
     /** The focused field's text as shown, and its selection and options (null when no field is focused). */
@@ -142,6 +146,8 @@ object Bridge {
     fun imeState(): ImeState { imeField(1); return ImeState(words) }
     /** The app's own items for the menu over selected text. */
     fun textMenuItems(): List<String> = imeField(3)?.takeIf { it.isNotEmpty() }?.split('\n') ?: emptyList()
+    /** EditorInfo's private options, hint locales and whether content is taken. */
+    fun editorStrings(): List<String> = imeField(4)?.split('\u001F') ?: emptyList()
     fun hasField() = fieldId() != 0
     /** Which field has the focus; 0 for none. */
     @JvmStatic external fun fieldId(): Int
