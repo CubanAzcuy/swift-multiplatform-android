@@ -35,6 +35,7 @@ import dev.swiftmultiplatform.ui.graphics.BlendModes
 import dev.swiftmultiplatform.ui.graphics.CanvasUtils
 import dev.swiftmultiplatform.ui.platform.DeviceRenderNode
 import dev.swiftmultiplatform.ui.platform.RenderNodeApi29
+import dev.swiftmultiplatform.ui.platform.ViewLayerContainer
 import android.graphics.*
 import android.text.BoringLayout
 import android.text.Layout
@@ -62,7 +63,10 @@ import kotlin.math.ceil
 
 /** Android's side of Compose's AndroidComposeView: hosts, replays the list, forwards touch. No UI logic. */
 class ComposeView @JvmOverloads constructor(context: Context, attrs: android.util.AttributeSet? = null) : ViewGroup(context, attrs) {
-    private class Layer(val id: Int, val owner: ComposeView) {
+    private class Layer(val id: Int, val owner: ComposeView) : DeviceRenderNode.Recording {
+        /** The view that records it: movable content can come to another one. */
+        var by = owner
+        override fun draw(canvas: Canvas) = by.play(canvas, this)
         var animates = false; val redraw = { owner.animate(this) }
         /** GraphicsLayerV29's outsets: the node is that much larger than the layer, and its drawing moved in by them. */
         var ol = 0; var ot = 0; var or = 0; var ob = 0; var paint: Paint? = null
@@ -164,6 +168,8 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
     val swiftNs = ArrayList<Long>(); val replayNs = ArrayList<Long>(); val recorded = ArrayList<Int>(); val propsChanged = ArrayList<Int>()
     val stages = ArrayList<IntArray>()
 
+    /** Where Android 9 has views for layers. */
+    internal val layerViews by lazy { ViewLayerContainer(context).also { addView(it) } }
     init {
         setWillNotDraw(false); clipChildren = false; addView(natives); Bridge.logIfDebuggable(context); importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_YES
     }
@@ -273,7 +279,7 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
         savedState?.let { h.setViewTreeSavedStateRegistryOwner(it) }
         natives.addView(h); h.requestApplyInsets()
     }
-    fun unhost(id: Int) { val h = holders[id] ?: return; if (h.hasFocus()) h.clearFocus(); holders.remove(id); h.removeAllViews(); (h.parent as? ViewGroup)?.removeView(h) }
+    fun unhost(id: Int) { val h = holders[id] ?: return; if (h.hasFocus()) h.clearFocus(); holders.remove(id); h.node.discardDisplayList(); h.removeAllViews(); (h.parent as? ViewGroup)?.removeView(h) }
     /** The touch that Swift is being told about. */
     private var touching: MotionEvent? = null
     fun touchView(id: Int, cancel: Boolean): Boolean {
@@ -1018,7 +1024,7 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
             else -> error("op $op at $i of $count")
         }
         // After every property is in place: whether a child has a shadow decides how its parent draws it.
-        for (k in toRecord.indices) { toRecord[k].queued = false; record(toRecord[k]) }
+        for (k in toRecord.indices) { val l = toRecord[k]; if (l.queued) { l.queued = false; record(l) } }
         toRecord.clear()
     }
     private val toRecord = ArrayList<Layer>()
@@ -1098,7 +1104,7 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
     /** Draws a list of drawing commands (no layers or views in it) into [b]. */
     internal fun drawInto(b: Bitmap, commands: IntArray) {
         val outer = c; val l = Layer(-1, this); l.commands = commands; collect(l)
-        play(Canvas(b), l)
+        run(Canvas(b), l)
         blend = -1; BlendModes.set(paint, -1); paint.isAntiAlias = true; imagePaint.isAntiAlias = true; c = outer
     }
     /** Layers whose edge effect moves: drawn again in the next frame, without Swift. */
@@ -1110,22 +1116,28 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
         for (l in now) { l.animates = false; if (layers[l.id] === l && l.node.hasDisplayList) { changed(l); record(l) } }
     }
     private fun record(l0: Layer) {
-        val cv = l0.node.beginRecording(); c = l0.commands
+        // A view is recorded when it is drawn for the first time: before this one's, not in the middle of it.
+        if (Build.VERSION.SDK_INT < 29) for (k in l0.children.indices) { val l = l0.children[k]; if (l.node.isStale) { l.queued = false; record(l) } }
+        l0.by = this; l0.node.record(l0)
+    }
+    /** What [l0] draws, on the canvas of its node. */
+    private fun play(cv: Canvas, l0: Layer) {
+        val outer = c; c = l0.commands
         if (l0.ol != 0 || l0.ot != 0) cv.translate(l0.ol.toFloat(), l0.ot.toFloat())
         l0.cut?.let { cv.clipPath(it) }
         val edges = if (c.size > 1 && c[0] == 28) dev.swiftmultiplatform.foundation.OverscrollEffects[c[1]] else null
-        if (edges == null) play(cv, l0) else {
+        if (edges == null) run(cv, l0) else {
             edges.onInvalidate = l0.redraw
-            if (edges.draw(cv, l0.node.width, l0.node.height) { play(it, l0) }) animate(l0)
+            if (edges.draw(cv, l0.node.width, l0.node.height) { run(it, l0) }) animate(l0)
         }
-        l0.node.endRecording()
+        c = outer
     }
     /** Vector images as Compose has them: drawn once into a bitmap of their size, one of only transparency when they have one colour, then tinted. */
     private fun picture(cv: Canvas, l0: Layer, i: Int) {
         val outer = c
         val b = Bridge.pictures[outer[i + 1]] ?: Bitmap.createBitmap(outer[i + 2], outer[i + 3], if (outer[i + 4] != 0) Bitmap.Config.ALPHA_8 else Bitmap.Config.ARGB_8888).also {
             it.density = Bitmap.DENSITY_NONE
-            c = outer.copyOfRange(i + 11, i + 11 + outer[i + 10]); play(Canvas(it), l0); c = outer
+            c = outer.copyOfRange(i + 11, i + 11 + outer[i + 10]); run(Canvas(it), l0); c = outer
             it.prepareToDraw(); Bridge.pictures.put(outer[i + 1], it)
         }
         val x = g(i + 5); val y = g(i + 6)
@@ -1154,7 +1166,7 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
     private val picturePaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     /** Set by the app's enableZ, for the layer being played. */
     private var appZ = false
-    private fun play(cv: Canvas, l0: Layer) {
+    private fun run(cv: Canvas, l0: Layer) {
         var i = 0
         appZ = false
         while (i < c.size) when (val op = c[i]) {
@@ -1353,6 +1365,7 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
         // With the layers gone nothing else would drop these.
         if (Build.VERSION.SDK_INT >= 31) for (k in 0 until hazes.size()) hazes.valueAt(k).node.discardDisplayList()
         hazes.clear(); hazeOwners.clear(); viewLayers.clear(); animating.clear()
+        for (k in 0 until holders.size()) holders.valueAt(k).node.discardDisplayList()
         roots = IntArray(0); holders.clear(); natives.removeAllViews(); requestLayout()     // text layouts stay: Swift keeps its texts and says when one is free
     }
     internal fun keyBeforeKeyboard(e: KeyEvent): Boolean =

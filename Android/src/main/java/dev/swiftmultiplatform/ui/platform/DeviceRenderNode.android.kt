@@ -22,7 +22,7 @@ import android.graphics.Outline
 import android.graphics.Paint
 import android.graphics.Rect
 import android.os.Build
-import android.view.View
+import dev.swiftmultiplatform.ComposeView
 
 /** A layer's drawing and its place: the system's RenderNode, which has a public class from Android 10 and a hidden one before. */
 internal abstract class DeviceRenderNode {
@@ -43,12 +43,22 @@ internal abstract class DeviceRenderNode {
     abstract fun setShadowColors(ambient: Int, spot: Int)
     /** applyCompositingStrategy: a layer of its own with [paint], and whether what is in it overlaps. */
     abstract fun setCompositing(offscreen: Boolean, paint: Paint?, overlaps: Boolean)
-    abstract fun beginRecording(): Canvas
-    abstract fun endRecording()
+    /** Whether drawing it would record it once more, in the middle of what draws it. */
+    open val isStale get() = !hasDisplayList
+    abstract fun record(recording: Recording)
     abstract fun drawInto(canvas: Canvas)
     abstract fun discardDisplayList()
 
+    /** What a layer draws. A layer that is a view may ask for it again. */
+    interface Recording { fun draw(canvas: Canvas) }
+
     companion object {
-        fun create(name: String, owner: View): DeviceRenderNode = if (Build.VERSION.SDK_INT >= 29) RenderNodeApi29(name) else RenderNodeApi23(name, owner)
+        private var isRenderNodeCompatible = true
+        /** AndroidGraphicsContext.createGraphicsLayer: once the hidden class has failed, always views. */
+        fun create(name: String, owner: ComposeView): DeviceRenderNode {
+            if (Build.VERSION.SDK_INT >= 29) return RenderNodeApi29(name)
+            if (isRenderNodeCompatible) try { return RenderNodeApi23(name, owner) } catch (_: Throwable) { isRenderNodeCompatible = false }
+            return RenderNodeView(owner.layerViews)
+        }
     }
 }

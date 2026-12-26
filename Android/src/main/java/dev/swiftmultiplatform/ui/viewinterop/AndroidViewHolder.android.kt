@@ -19,6 +19,7 @@
 package dev.swiftmultiplatform
 
 import android.content.Context
+import android.graphics.Canvas
 import android.graphics.Rect
 import android.graphics.Region
 import android.view.MotionEvent
@@ -39,7 +40,7 @@ import androidx.lifecycle.setViewTreeLifecycleOwner
 
 class ViewHolder(context: Context, val view: View, internal val host: ComposeView, val viewId: Int) : ViewGroup(context), NestedScrollingParent3 {
     override fun onInitializeAccessibilityNodeInfo(info: android.view.accessibility.AccessibilityNodeInfo) { super.onInitializeAccessibilityNodeInfo(info); host.accessibilityOf(this).describeHolder(this, info) }
-    internal val node = DeviceRenderNode.create("view", this)
+    internal val node = DeviceRenderNode.create("view", host)
     var dirty = true
     private var drawing = false
     private var lastWidthSpec = UNMEASURED; private var lastHeightSpec = UNMEASURED
@@ -99,9 +100,10 @@ class ViewHolder(context: Context, val view: View, internal val host: ComposeVie
         if (!dirty && node.hasDisplayList) return
         dirty = false
         node.setPosition(0, 0, width, height)
-        val c = node.beginRecording()
-        drawing = true
-        try { if (view.visibility != GONE) draw(c) } finally { drawing = false; node.endRecording() }
+        node.record(recording)
+    }
+    private val recording = object : DeviceRenderNode.Recording {
+        override fun draw(canvas: Canvas) { drawing = true; try { if (view.visibility != GONE) this@ViewHolder.draw(canvas) } finally { drawing = false } }
     }
 
     // Measuring. AndroidViewHolder's MeasurePolicy, which Swift calls.

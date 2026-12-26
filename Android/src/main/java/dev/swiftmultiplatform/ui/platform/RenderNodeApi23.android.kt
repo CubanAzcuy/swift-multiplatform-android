@@ -28,14 +28,22 @@ import android.view.View
 /** The layer on Android 9, where RenderNode is there but hidden: compiled against stubs/, as Compose does with its ui-android-stubs. */
 internal class RenderNodeApi23(name: String, owner: View) : DeviceRenderNode() {
     private val node = RenderNode.create(name, owner)
-    private var canvas: DisplayListCanvas? = null
     // The hidden class can't be asked for its place.
     override var left = 0; private set
     override var top = 0; private set
     override var width = 0; private set
     override var height = 0; private set
     override var elevation = 0f; private set
-    init { node.setClipToBounds(false) }
+    init {
+        // An app made for Android 9 or later may not call all of these there: it has to fail here, for views to take over.
+        if (needToValidateAccess) {
+            setTransform(0f, 0f, 1f, 1f, 0f, 0f, 0f, 1f, 0f); setRotation3D(0f, 0f, 8f); setClipRect(null); setClipToOutline(false); setOutline(null)
+            setShadowColors(-0x1000000, -0x1000000); setCompositing(false, null, true); setPosition(0, 0, 0, 0); node.isValid; node.discardDisplayList()
+            needToValidateAccess = false
+        }
+        node.setClipToBounds(false)
+    }
+    private companion object { var needToValidateAccess = true }
     override val hasDisplayList get() = node.isValid
     override fun setPosition(left: Int, top: Int, right: Int, bottom: Int) {
         this.left = left; this.top = top; width = right - left; height = bottom - top
@@ -57,8 +65,7 @@ internal class RenderNodeApi23(name: String, owner: View) : DeviceRenderNode() {
         node.setLayerType(if (offscreen) View.LAYER_TYPE_HARDWARE else View.LAYER_TYPE_NONE); node.setLayerPaint(paint)
         node.setHasOverlappingRendering(overlaps)
     }
-    override fun beginRecording(): Canvas = node.start(width, height).also { canvas = it }
-    override fun endRecording() { node.end(canvas); canvas = null }
+    override fun record(recording: Recording) { val canvas = node.start(width, height); try { recording.draw(canvas) } finally { node.end(canvas) } }
     override fun drawInto(canvas: Canvas) = (canvas as DisplayListCanvas).drawRenderNode(node)
     override fun discardDisplayList() = node.discardDisplayList()
 }

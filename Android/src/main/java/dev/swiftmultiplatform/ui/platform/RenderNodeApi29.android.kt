@@ -47,8 +47,7 @@ internal class RenderNodeApi29(name: String) : DeviceRenderNode() {
     override fun setOutline(outline: Outline?) { node.setOutline(outline) }
     override fun setShadowColors(ambient: Int, spot: Int) { node.ambientShadowColor = ambient; node.spotShadowColor = spot }
     override fun setCompositing(offscreen: Boolean, paint: Paint?, overlaps: Boolean) { node.setUseCompositingLayer(offscreen, paint); node.setHasOverlappingRendering(overlaps) }
-    override fun beginRecording(): Canvas = node.beginRecording()
-    override fun endRecording() = node.endRecording()
+    override fun record(recording: Recording) { val canvas = node.beginRecording(); try { recording.draw(canvas) } finally { node.endRecording() } }
     override fun drawInto(canvas: Canvas) = canvas.drawRenderNode(node)
     override fun discardDisplayList() = node.discardDisplayList()
 }
