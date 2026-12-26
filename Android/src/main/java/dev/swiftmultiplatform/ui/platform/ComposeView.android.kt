@@ -31,6 +31,10 @@ import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import dev.swiftmultiplatform.haze.Haze
 import dev.swiftmultiplatform.haze.HazeGlass
 import android.os.Build
+import dev.swiftmultiplatform.ui.graphics.BlendModes
+import dev.swiftmultiplatform.ui.graphics.CanvasUtils
+import dev.swiftmultiplatform.ui.platform.DeviceRenderNode
+import dev.swiftmultiplatform.ui.platform.RenderNodeApi29
 import android.graphics.*
 import android.text.BoringLayout
 import android.text.Layout
@@ -65,7 +69,7 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
         var parent: Layer? = null; var raised = false; var queued = false; var cut: Path? = null; var partClip = false
         /** The last frame in which something in it changed. */
         var changed = 0; var hazes: ArrayList<Haze>? = null
-        val node = RenderNode("l$id"); val outline = Outline().apply { alpha = 1f }     // starts at 0, which casts no shadow
+        val node = DeviceRenderNode.create("l$id", owner); val outline = Outline().apply { alpha = 1f }     // starts at 0, which casts no shadow
         /** Kept because Android discards a RenderNode's drawing once it leaves the tree; a reused row must be recorded again. */
         var commands = IntArray(0); val texts = SparseArray<Layout>(); val images = SparseArray<Bitmap>(); val children = ArrayList<Layer>()
     }
@@ -630,7 +634,7 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
         recordHazes()
         for ((i, r) in roots.withIndex()) {
             if (i > 0 && windows.has(r)) continue
-            canvas.drawRenderNode(layer(r).node)
+            layer(r).node.drawInto(canvas)
             if (i == 0) drawChild(canvas, natives, drawingTime)      // popups and dialogs are above native views
         }
     }
@@ -642,7 +646,7 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
      * are drawn once more, by a renderer of this call's own. SurfaceViews are not in it.
      */
     internal fun captureRegion(left: Int, top: Int, width: Int, height: Int, only: Int): Bitmap? {
-        if (width <= 0 || height <= 0) return null
+        if (Build.VERSION.SDK_INT < 29 || width <= 0 || height <= 0) return null
         // What the test's own frames drew and this view hasn't heard of.
         mine {
             var n = Bridge.untold(buffer)
@@ -660,7 +664,7 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
             val window = if (i > 0) windows.showing(r) else null
             val dim = window?.entry?.dim ?: -1f
             if (dim > 0f) canvas.drawColor((dim * 255).toInt() shl 24)
-            canvas.drawRenderNode(l.node)
+            l.node.drawInto(canvas)
             if (i == 0) natives.draw(canvas)
             else window?.let { p -> canvas.save(); canvas.translate((p.entry.x + p.natives.left).toFloat(), (p.entry.y + p.natives.top).toFloat()); p.natives.draw(canvas); canvas.restore() }
         }
@@ -691,7 +695,7 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
     /** A popup's or dialog's layer, in its own window, in the ComposeView's coordinates. */
     internal fun drawWindow(canvas: Canvas, id: Int) {
         val l = layers[id] ?: return
-        restore(l); canvas.drawRenderNode(l.node)
+        restore(l); l.node.drawInto(canvas)
     }
     override fun onDescendantInvalidated(child: View, target: View) { super.onDescendantInvalidated(child, target); windows.invalidate() }
     /** Whether the place on the screen is on the view or on one of its windows. */
@@ -830,7 +834,7 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
     var restored = 0
     /** Records again whatever is back in the tree without its drawing (Compose does this in drawLayer). */
     private fun restore(l: Layer) {
-        if (!l.node.hasDisplayList()) { record(l); restored++ }
+        if (!l.node.hasDisplayList) { record(l); restored++ }
         for (i in l.children.indices) restore(l.children[i])
     }
     // Blurs (Haze). A layer drawn a second time doesn't tell Android when something inside it changes, so that is tracked here.
@@ -868,7 +872,7 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
             val s = layers[z.source(i)]?.node ?: continue
             if (z.source(i) in z.left) continue
             val inset = layers[z.source(i)]!!
-            cv.save(); cv.translate(z.sourceX(i) - s.left - inset.ol, z.sourceY(i) - s.top - inset.ot); cv.drawRenderNode(s); cv.restore()
+            cv.save(); cv.translate(z.sourceX(i) - s.left - inset.ol, z.sourceY(i) - s.top - inset.ot); s.drawInto(cv); cv.restore()
         }
         z.node.endRecording()
     }
@@ -929,12 +933,11 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
                 val x = f(i + 2).toInt(); val y = f(i + 3).toInt(); val ww = f(i + 4).toInt(); val hh = f(i + 5).toInt()
                 val ol = l.ol; val ot = l.ot
                 n.setPosition(x - ol, y - ot, x + ww + l.or, y + hh + l.ob)
-                n.translationX = f(i + 6); n.translationY = f(i + 7); n.scaleX = f(i + 8); n.scaleY = f(i + 9); n.rotationZ = f(i + 10)
-                n.pivotX = f(i + 11) + ol; n.pivotY = f(i + 12) + ot; n.alpha = f(i + 13); n.elevation = f(i + 15)
+                n.setTransform(f(i + 6), f(i + 7), f(i + 8), f(i + 9), f(i + 10), f(i + 11) + ol, f(i + 12) + ot, f(i + 13), f(i + 15))
                 val clip = f(i + 14)
                 // The clip is the layer's, not the outsets': a rectangle moved in by them when there are any.
                 val outsets = l.ol or l.ot or l.or or l.ob != 0
-                n.clipToBounds = clip == 0f && !outsets
+                n.setClipToBounds(clip == 0f && !outsets)
                 if (clip == 0f && outsets) { side.set(ol, ot, ol + ww, ot + hh); n.setClipRect(side); l.partClip = true }
                 if (clip == -4f) {     // clipped to part of the layer: a carousel item's mask
                     side.set(f(i + 16).toInt() + ol, f(i + 17).toInt() + ot, f(i + 18).toInt() + ol, f(i + 19).toInt() + ot); n.setClipRect(side)
@@ -953,9 +956,9 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
                         if (Build.VERSION.SDK_INT >= 30) l.outline.setPath(own) else if (Build.VERSION.SDK_INT > 28 || own.isConvex) l.outline.setConvexPath(own) else l.outline.setEmpty()
                     }
                     l.outline.alpha = 1f; n.setOutline(l.outline)
-                    n.ambientShadowColor = w.get(i + 20); n.spotShadowColor = w.get(i + 21)
+                    n.setShadowColors(w.get(i + 20), w.get(i + 21))
                 } else n.setOutline(null)
-                n.clipToOutline = clip > 0 && even
+                n.setClipToOutline(clip > 0 && even)
                 // Android can't clip to such an outline, so the drawing is clipped, as Compose does.
                 val cut = if (clip > 0) own else null
                 if ((cut != null || l.cut != null) && l.commands.isNotEmpty() && !l.queued) { l.queued = true; toRecord += l }
@@ -971,7 +974,7 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
                 }
                 i += 6
             }
-            9 -> { val n = w.get(i + 2); val from = i + 3; if (Build.VERSION.SDK_INT >= 31) layer(w.get(i + 1)).node.setRenderEffect(Haze.layerEffect(IntArray(n) { w.get(from + it) })); i += 3 + n }
+            9 -> { val n = w.get(i + 2); val from = i + 3; if (Build.VERSION.SDK_INT >= 31) (layer(w.get(i + 1)).node as RenderNodeApi29).node.setRenderEffect(Haze.layerEffect(IntArray(n) { w.get(from + it) })); i += 3 + n }
             4 -> { layers[w.get(i + 1)]?.let { l -> l.hazes?.let { h -> l.hazes = null; l.owner.drop(l, h) }; l.node.discardDisplayList() }; layers.remove(w.get(i + 1)); i += 2 }
             5 -> { Bridge.layouts.remove(w.get(i + 1)); Bridge.tops.delete(w.get(i + 1)); Bridge.cuts.delete(w.get(i + 1)); i += 2 }
             7 -> { Bridge.pictures.remove(w.get(i + 1)); i += 2 }
@@ -983,7 +986,7 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
             60 -> { val from = i + 2; val n = w.get(i + 1) * dev.swiftmultiplatform.ui.window.WindowEntry.SIZE; windows.update(IntArray(n) { w.get(from + it) }, drawing); i = from + n }
             11 -> {      // GraphicsLayerV29: rotationX, rotationY, cameraDistance, compositingStrategy, blendMode, outsets, colorFilter
                 val l = layer(w.get(i + 1)); val n = l.node; changed(l)
-                n.rotationX = f(i + 2); n.rotationY = f(i + 3); n.setCameraDistance(f(i + 4))
+                n.setRotation3D(f(i + 2), f(i + 3), f(i + 4))
                 val strategy = w.get(i + 5); val mode = w.get(i + 6)
                 val ol = f(i + 7).toInt(); val ot = f(i + 8).toInt(); val or = f(i + 9).toInt(); val ob = f(i + 10).toInt()
                 if (ol != l.ol || ot != l.ot || or != l.or || ob != l.ob) {
@@ -994,15 +997,15 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
                 // obtainLayerPaint, requiresCompositingLayer, applyCompositingStrategy.
                 if (mode >= 0 || kind != 0 || l.paint != null) {
                     val p = l.paint ?: Paint().also { l.paint = it }
-                    p.blendMode = if (mode >= 0) blendModes[mode] else null
+                    BlendModes.set(p, mode)
                     p.colorFilter = when (kind) {
-                        1 -> android.graphics.BlendModeColorFilter(w.get(i + 13), blendModes[w.get(i + 14)])
+                        1 -> BlendModes.tint(w.get(i + 13), w.get(i + 14))
                         2 -> ColorMatrixColorFilter(FloatArray(20) { f(i + 13 + it) })
                         else -> null
                     }
                 }
                 val offscreen = mode >= 0 || kind != 0 || strategy == 1
-                n.setUseCompositingLayer(offscreen, l.paint); n.setHasOverlappingRendering(offscreen || strategy != 2)
+                n.setCompositing(offscreen, l.paint, offscreen || strategy != 2)
                 i += 13 + count
             }
             else -> error("op $op at $i of $count")
@@ -1081,7 +1084,7 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
             override fun getWidth() = w
             override fun getHeight() = h
             override fun requiresHardwareAcceleration() = true
-            override fun draw(canvas: Canvas) { if (l.node.elevation > 0) canvas.enableZ(); canvas.drawRenderNode(l.node); if (l.node.elevation > 0) canvas.disableZ() }
+            override fun draw(canvas: Canvas) { val z = l.node.elevation > 0; if (z) CanvasUtils.enableZ(canvas, true); l.node.drawInto(canvas); if (z) CanvasUtils.enableZ(canvas, false) }
         })
     }
 
@@ -1089,7 +1092,7 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
     internal fun drawInto(b: Bitmap, commands: IntArray) {
         val outer = c; val l = Layer(-1, this); l.commands = commands; collect(l)
         play(Canvas(b), l)
-        blend = null; paint.blendMode = null; paint.isAntiAlias = true; imagePaint.isAntiAlias = true; c = outer
+        blend = -1; BlendModes.set(paint, -1); paint.isAntiAlias = true; imagePaint.isAntiAlias = true; c = outer
     }
     /** Layers whose edge effect moves: drawn again in the next frame, without Swift. */
     private var animating = ArrayList<Layer>()
@@ -1097,7 +1100,7 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
     private fun drawEdges() {
         if (animating.isEmpty()) return
         val now = animating; animating = ArrayList()
-        for (l in now) { l.animates = false; if (layers[l.id] === l && l.node.hasDisplayList()) { changed(l); record(l) } }
+        for (l in now) { l.animates = false; if (layers[l.id] === l && l.node.hasDisplayList) { changed(l); record(l) } }
     }
     private fun record(l0: Layer) {
         val cv = l0.node.beginRecording(); c = l0.commands
@@ -1120,16 +1123,16 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
         }
         val x = g(i + 5); val y = g(i + 6)
         picturePaint.alpha = kotlin.math.round(g(i + 7) * 255).toInt()
-        picturePaint.colorFilter = if (outer[i + 8] != 0) android.graphics.BlendModeColorFilter(outer[i + 9], android.graphics.BlendMode.SRC_IN) else null
-        picturePaint.blendMode = blend
+        picturePaint.colorFilter = if (outer[i + 8] != 0) BlendModes.tint(outer[i + 9], BlendModes.SRC_IN) else null
+        BlendModes.set(picturePaint, blend)
         cv.drawBitmap(b, x, y, picturePaint)
     }
     /** AndroidCanvas.drawImageRect, with the paint as CanvasDrawScope sets it up. */
     private fun image(cv: Canvas, b: Bitmap, i: Int) {
         src.set(c[i + 2], c[i + 3], c[i + 4], c[i + 5]); dst.set(g(i + 6), g(i + 7), g(i + 8), g(i + 9))
-        imagePaint.alpha = kotlin.math.round(g(i + 10) * 255).toInt(); imagePaint.isFilterBitmap = c[i + 11] == 0; imagePaint.blendMode = blend
+        imagePaint.alpha = kotlin.math.round(g(i + 10) * 255).toInt(); imagePaint.isFilterBitmap = c[i + 11] == 0; BlendModes.set(imagePaint, blend)
         imagePaint.colorFilter = when (c[i + 12]) {
-            1 -> android.graphics.BlendModeColorFilter(c[i + 14], blendModes[c[i + 15]])
+            1 -> BlendModes.tint(c[i + 14], c[i + 15])
             2 -> ColorMatrixColorFilter(FloatArray(20) { g(i + 14 + it) })
             else -> null
         }
@@ -1137,9 +1140,8 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
     }
     private val src = Rect(); private val dst = RectF()
     private val imagePaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.DITHER_FLAG or Paint.FILTER_BITMAP_FLAG)
-    private val blendModes = android.graphics.BlendMode.values()
-    /** The blend mode of the next drawings; null for the usual one. */
-    private var blend: android.graphics.BlendMode? = null
+    /** The blend mode of the next drawings; -1 for the usual one. */
+    private var blend = -1
     private var textStyled = false; private var textStroke = -1f; private var textCap = 0
     private var shrink = 0f
     private val picturePaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
@@ -1162,11 +1164,11 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
             11 -> {
                 val k = layer(c[i + 1]); k.raised = k.node.elevation > 0
                 // Where the app has enabled Z itself (command 44), it stays on for the layers that follow.
-                if (k.raised && !appZ) { cv.enableZ(); cv.drawRenderNode(k.node); cv.disableZ() } else cv.drawRenderNode(k.node)
+                if (k.raised && !appZ) { CanvasUtils.enableZ(cv, true); k.node.drawInto(cv); CanvasUtils.enableZ(cv, false) } else k.node.drawInto(cv)
                 i += 2
             }
             12 -> {
-                cv.save(); cv.translate(g(i + 2), g(i + 3)); holders[c[i + 1]]?.let { it.recordIfNeeded(); cv.drawRenderNode(it.node) }; cv.restore(); i += 4
+                cv.save(); cv.translate(g(i + 2), g(i + 3)); holders[c[i + 1]]?.let { it.recordIfNeeded(); it.node.drawInto(cv) }; cv.restore(); i += 4
             }
             26 -> {
                 hazes[c[i + 2]]?.let { z ->
@@ -1180,7 +1182,7 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
             13 -> {
                 val l = l0.texts[c[i + 1]]
                 val p = l.paint
-                p.color = c[i + 4]; p.blendMode = blend
+                p.color = c[i + 4]; BlendModes.set(p, blend)
                 // The text's brush and draw style, where command 30 came before it (AndroidTextPaint.setBrush and setDrawStyle).
                 p.shader = if (textStyled) paint.shader else null
                 p.style = if (textStyled && textStroke >= 0) Paint.Style.STROKE else Paint.Style.FILL
@@ -1213,10 +1215,10 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
                 cv.translate(g(i + 21), g(i + 22)); i += 23
             }
             45 -> {      // one patch of a mesh gradient (Android 14, as Swift chooses)
-                if (Build.VERSION.SDK_INT >= 34) dev.swiftmultiplatform.ui.graphics.MeshGradientRendererV34Impl.of(c[i + 1]).draw(cv, c, i, blend)
+                if (Build.VERSION.SDK_INT >= 34) dev.swiftmultiplatform.ui.graphics.MeshGradientRendererV34Impl.of(c[i + 1]).draw(cv, c, i, dev.swiftmultiplatform.ui.graphics.BlendModesApi29.of(blend))
                 i += 116
             }
-            44 -> { appZ = c[i + 1] != 0; if (appZ) cv.enableZ() else cv.disableZ(); i += 2 }
+            44 -> { appZ = c[i + 1] != 0; CanvasUtils.enableZ(cv, appZ); i += 2 }
             17 -> {
                 paint.color = c[i + 1]; useWideColor(); val s = g(i + 2)
                 paint.style = if (s >= 0) Paint.Style.STROKE else Paint.Style.FILL; if (s >= 0) paint.strokeWidth = s
@@ -1254,7 +1256,7 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
                 val alpha = (g(i + 1) * 255).toInt()
                 layerPaint.reset()
                 if (c[i + 2] < 0) cv.saveLayerAlpha(null, alpha)
-                else cv.saveLayer(null, layerPaint.apply { this.alpha = alpha; blendMode = blendModes[c[i + 2]] })          // recorded by value
+                else cv.saveLayer(null, layerPaint.apply { this.alpha = alpha; BlendModes.set(this, c[i + 2]) })          // recorded by value
                 i += 3
             }
             31 -> {      // Canvas.drawVertices: mode, corners, indices, textured, paint alpha, x y, u v, colours, indices
@@ -1267,7 +1269,7 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
                 val indices = ShortArray(m) { c[at + it].toShort() }; at += m
                 val mode = when (c[i + 1]) { 1 -> Canvas.VertexMode.TRIANGLE_STRIP; 2 -> Canvas.VertexMode.TRIANGLE_FAN; else -> Canvas.VertexMode.TRIANGLES }
                 val shader = if (c[i + 4] != 0) paint.shader else null
-                val vertexPaint = layerPaint.apply { reset(); this.shader = shader; alpha = (g(i + 5) * 255).toInt(); blendMode = blend }
+                val vertexPaint = layerPaint.apply { reset(); this.shader = shader; alpha = (g(i + 5) * 255).toInt(); BlendModes.set(this, blend) }
                 cv.drawVertices(mode, n * 2, positions, 0, if (shader != null) textures else null, 0, colors, 0,
                     if (m > 0) indices else null, 0, m, vertexPaint)
                 paint.shader = null
@@ -1292,7 +1294,7 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
                 i += 2 + c[i + 1]
             }
             47 -> { val smooth = c[i + 1] != 0; paint.isAntiAlias = smooth; imagePaint.isAntiAlias = smooth; i += 2 }      // Paint.isAntiAlias
-            25 -> { blend = if (c[i + 1] < 0) null else blendModes[c[i + 1]]; paint.blendMode = blend; i += 2 }
+            25 -> { blend = c[i + 1]; BlendModes.set(paint, blend); i += 2 }
             30 -> { textStroke = g(i + 1); textCap = c[i + 2]; textStyled = true; i += 3 }
             // A RuntimeShader for the next shape, or (not applied) for the text spans that name it.
             42 -> {

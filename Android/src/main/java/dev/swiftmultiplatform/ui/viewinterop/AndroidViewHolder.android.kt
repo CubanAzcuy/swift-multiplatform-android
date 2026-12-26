@@ -20,13 +20,13 @@ package dev.swiftmultiplatform
 
 import android.content.Context
 import android.graphics.Rect
-import android.graphics.RenderNode
 import android.graphics.Region
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.ViewTreeObserver
 import android.view.WindowInsets
+import dev.swiftmultiplatform.ui.platform.DeviceRenderNode
 import androidx.core.view.NestedScrollingParent3
 import androidx.core.view.NestedScrollingParentHelper
 import androidx.core.view.ViewCompat
@@ -39,7 +39,7 @@ import androidx.lifecycle.setViewTreeLifecycleOwner
 
 class ViewHolder(context: Context, val view: View, internal val host: ComposeView, val viewId: Int) : ViewGroup(context), NestedScrollingParent3 {
     override fun onInitializeAccessibilityNodeInfo(info: android.view.accessibility.AccessibilityNodeInfo) { super.onInitializeAccessibilityNodeInfo(info); host.accessibilityOf(this).describeHolder(this, info) }
-    val node = RenderNode("view")
+    internal val node = DeviceRenderNode.create("view", this)
     var dirty = true
     private var drawing = false
     private var lastWidthSpec = UNMEASURED; private var lastHeightSpec = UNMEASURED
@@ -96,7 +96,7 @@ class ViewHolder(context: Context, val view: View, internal val host: ComposeVie
     }
 
     fun recordIfNeeded() {
-        if (!dirty && node.hasDisplayList()) return
+        if (!dirty && node.hasDisplayList) return
         dirty = false
         node.setPosition(0, 0, width, height)
         val c = node.beginRecording()

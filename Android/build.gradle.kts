@@ -4,10 +4,21 @@ plugins { id("com.android.library") }
 android {
     namespace = "dev.swiftmultiplatform"
     compileSdk = 37
-    defaultConfig { minSdk = 29; consumerProguardFiles("consumer-rules.pro") }
+    defaultConfig { minSdk = 28; consumerProguardFiles("consumer-rules.pro") }
+}
+
+// Android 9 has RenderNode but hides it: these are its names to compile against, as Compose's ui-android-stubs. They are in no app.
+val compileStubs = tasks.register<JavaCompile>("compileStubs") {
+    source("stubs"); classpath = files(androidComponents.sdkComponents.bootClasspath)
+    destinationDirectory = layout.buildDirectory.dir("stubs/classes")
+    sourceCompatibility = "11"; targetCompatibility = "11"
+}
+val stubsJar = tasks.register<Jar>("stubsJar") {
+    from(compileStubs); archiveFileName = "stubs.jar"; destinationDirectory = layout.buildDirectory.dir("stubs")
 }
 
 dependencies {
+    compileOnly(files(stubsJar))
     // ComponentActivity and its ActivityResultRegistry, for the platform bridge.
     api("androidx.activity:activity:1.13.1")
     // ViewCompositionStrategy's way to know that a RecyclerView or the like keeps a view.

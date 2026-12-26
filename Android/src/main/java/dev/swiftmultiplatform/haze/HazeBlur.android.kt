@@ -120,7 +120,8 @@ internal class Haze(val id: Int) {
     }
 
     companion object {
-        private val modes = BlendMode.values()
+        // Asked for from Android 12 on only; BlendMode is there from 10.
+        private val modes by lazy { BlendMode.values() }
         private var texture: Bitmap? = null
         // One texel per pixel of the surface the noise is drawn on; scaling the texture enlarges the grain.
         private fun noiseShader(context: Context): Shader {
@@ -137,7 +138,7 @@ internal class Haze(val id: Int) {
             }
             46 -> {     // a composite brush: blend mode, the destination's length, the destination, the source
                 val dst = shader(c, i + 3); val src = shader(c, i + 3 + c[i + 2])
-                if (Build.VERSION.SDK_INT >= 29) android.graphics.ComposeShader(dst, src, android.graphics.BlendMode.values()[c[i + 1]]) else src
+                dev.swiftmultiplatform.ui.graphics.BlendModes.compose(dst, src, c[i + 1])
             }
             42 -> if (Build.VERSION.SDK_INT >= 33) RuntimeShaders.read(c, i + 2) { shader(c, it) } else RuntimeShaders.nothing
             else -> gradient(c, i)
