@@ -1418,7 +1418,7 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
     private fun updateExtractedText() { extractedTextMonitor?.let { imm.updateExtractedText(inputView, it.second, it.first.extractedText()) } }
     internal val cursorAnchor = LegacyCursorAnchorInfoController(this)
     private var madeSecure = false
-    /** What Swift cannot read off an event: 0x20000000, from a D-pad (interceptDPadAndMoveFocus's test); 0x10000000, from a soft keyboard; 0x08000000, from a physical keyboard. */
+    /** What Swift cannot read off an event: 0x20000000, from a D-pad (interceptDPadAndMoveFocus's test); 0x10000000, from a soft keyboard; 0x08000000, from a physical keyboard. Bits 24 and 25 hold the repeat count, up to 3. */
     private fun sourceBits(e: KeyEvent): Int {
         val device = e.device
         val dpad = device != null && device.supportsSource(android.view.InputDevice.SOURCE_DPAD) &&
@@ -1430,7 +1430,7 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
     private val keysDown = HashSet<Int>()
     private val deadKeys = dev.swiftmultiplatform.foundation.text.DeadKeyCombiner()
     override fun onKeyDown(code: Int, e: KeyEvent): Boolean = mine {
-        if (!Bridge.key(code, e.metaState or sourceBits(e), deadKeys.consume(e), true)) return@mine super.onKeyDown(code, e)
+        if (!Bridge.key(code, e.metaState or sourceBits(e) or (minOf(e.repeatCount, 3) shl 24), deadKeys.consume(e), true)) return@mine super.onKeyDown(code, e)
         keysDown += code; true
     }
     override fun onKeyUp(code: Int, e: KeyEvent): Boolean {
