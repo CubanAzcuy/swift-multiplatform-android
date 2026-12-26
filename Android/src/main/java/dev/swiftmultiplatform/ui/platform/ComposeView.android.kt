@@ -1089,7 +1089,7 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
     internal fun drawInto(b: Bitmap, commands: IntArray) {
         val outer = c; val l = Layer(-1, this); l.commands = commands; collect(l)
         play(Canvas(b), l)
-        blend = null; paint.blendMode = null; c = outer
+        blend = null; paint.blendMode = null; paint.isAntiAlias = true; imagePaint.isAntiAlias = true; c = outer
     }
     /** Layers whose edge effect moves: drawn again in the next frame, without Swift. */
     private var animating = ArrayList<Layer>()
