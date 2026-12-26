@@ -343,7 +343,12 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
         if (tick != 0L && !holding && isShown && width > 0 && height > 0 && windows.isEmpty) { wanted = true; frames.at(tick); invalidate() }
         else if (!wanted) { wanted = true; if (!holding) frames.schedule() }
     }
-    private val frames = AndroidUiFrameClock(this, { !windows.isEmpty }) { if (started && lifecycle >= 2 && isAttachedToWindow && wanted && !holding) mine { runFrame() } }
+    private val frames = AndroidUiFrameClock(this) {
+        // Not possible now: the draw makes it, or whatever ends the wait.
+        if (started && lifecycle >= 2 && isAttachedToWindow && wanted && !holding) { mine { runFrame() }; changedFrame } else true
+    }
+    /** Whether the last frame gave anything to draw. */
+    private var changedFrame = true
 
     /** Some side is measured by the content: Swift keeps the constraints, and asks for a new layout when the size changes. */
     private var wraps = false
@@ -617,7 +622,9 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
         if (!windows.isEmpty) placeViews()
         if (anyRecorded) for (r in roots) restore(layer(r))
         val t2 = System.nanoTime()
-        windows.invalidate(); for (w in windows.all()) w.accessibility.onFrame()
+        changedFrame = n > 0 || anyRecorded
+        if (changedFrame) windows.invalidate()
+        for (w in windows.all()) w.accessibility.onFrame()
         accessibility.onFrame(); contentCapture?.onFrame(); textOverlays.onFrame(); magnifiers.onFrame(); updateBack(); updateBarIcons()
         if (measures) {
             swiftNs += t1 - t0; replayNs += t2 - t1; recorded += if (n > 0) Bridge.stat(2) else 0; propsChanged += if (n > 0) Bridge.stat(3) else 0
