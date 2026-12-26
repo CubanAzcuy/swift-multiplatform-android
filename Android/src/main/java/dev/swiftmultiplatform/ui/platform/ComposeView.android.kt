@@ -776,7 +776,13 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
 
     /** Android throws away every RenderNode's drawing while the window is hidden, and Swift has nothing new to send on return. */
     private var returned = false
-    override fun onWindowVisibilityChanged(visibility: Int) { super.onWindowVisibilityChanged(visibility); if (visibility == VISIBLE) { returned = true; invalidate() } }
+    override fun onWindowVisibilityChanged(visibility: Int) { super.onWindowVisibilityChanged(visibility); if (visibility == VISIBLE) { windowReturned(); invalidate() } }
+    private fun windowReturned() {
+        returned = true
+        if (Build.VERSION.SDK_INT >= 29) return
+        for (k in 0 until layers.size()) layers.valueAt(k).let { if (it.owner === this) it.node.windowReturned() }
+        for (k in 0 until holders.size()) holders.valueAt(k).node.windowReturned()
+    }
     override fun onAttachedToWindow() {
         docked = dev.swiftmultiplatform.ui.adaptive.isDocked(context)
         context.registerReceiver(dockEvents, android.content.IntentFilter(android.content.Intent.ACTION_DOCK_EVENT))
@@ -801,7 +807,7 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
         windows.reattach()
         sendWindow(); invalidate()
     }
-    override fun onVisibilityAggregated(isVisible: Boolean) { super.onVisibilityAggregated(isVisible); if (isVisible) { returned = true; invalidate() } }
+    override fun onVisibilityAggregated(isVisible: Boolean) { super.onVisibilityAggregated(isVisible); if (isVisible) { windowReturned(); invalidate() } }
 
     override fun onScrollCaptureSearch(localVisibleRect: Rect, windowOffset: android.graphics.Point, targets: java.util.function.Consumer<android.view.ScrollCaptureTarget>) {
         if (Build.VERSION.SDK_INT >= 31 && started) ComposeScrollCaptureCallback.search(this, targets)
@@ -1105,6 +1111,7 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
     internal fun drawInto(b: Bitmap, commands: IntArray) {
         val outer = c; val l = Layer(-1, this); l.commands = commands; collect(l)
         run(Canvas(b), l)
+        l.node.discardDisplayList()       // where a layer is a view, it would stay
         blend = -1; BlendModes.set(paint, -1); paint.isAntiAlias = true; imagePaint.isAntiAlias = true; c = outer
     }
     /** Layers whose edge effect moves: drawn again in the next frame, without Swift. */
@@ -1114,6 +1121,7 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
         if (animating.isEmpty()) return
         val now = animating; animating = ArrayList()
         for (l in now) { l.animates = false; if (layers[l.id] === l && l.node.hasDisplayList) { changed(l); record(l) } }
+        windows.invalidate()      // one of them may be in a popup
     }
     private fun record(l0: Layer) {
         // A view is recorded when it is drawn for the first time: before this one's, not in the middle of it.

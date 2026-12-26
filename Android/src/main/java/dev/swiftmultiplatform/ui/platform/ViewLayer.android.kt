@@ -94,5 +94,7 @@ internal class RenderNodeView(private val container: ViewLayerContainer) : Devic
     override fun drawInto(canvas: Canvas) { if (view.isAttachedToWindow) container.drawLayer(canvas, view) }
     override fun discardDisplayList() { container.removeViewInLayout(view); view.recording = null; view.isRecorded = false; view.isStale = true }
 
+    override fun windowReturned() { view.isRecorded = false; view.isStale = true }
+
     private object PlaceholderCanvas : Canvas() { override fun isHardwareAccelerated() = true }
 }

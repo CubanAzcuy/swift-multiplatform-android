@@ -48,6 +48,8 @@ internal abstract class DeviceRenderNode {
     abstract fun record(recording: Recording)
     abstract fun drawInto(canvas: Canvas)
     abstract fun discardDisplayList()
+    /** The window was gone, and Android may have dropped the drawings with it without telling. */
+    open fun windowReturned() {}
 
     /** What a layer draws. A layer that is a view may ask for it again. */
     interface Recording { fun draw(canvas: Canvas) }
