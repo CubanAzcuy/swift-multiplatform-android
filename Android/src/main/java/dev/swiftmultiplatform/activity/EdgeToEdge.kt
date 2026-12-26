@@ -47,8 +47,7 @@ private fun Activity.setUp(view: View) {
     val dark = view.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
     window.statusBarColor = Color.TRANSPARENT
     window.navigationBarColor = Color.TRANSPARENT
-    window.isStatusBarContrastEnforced = false
-    window.isNavigationBarContrastEnforced = true
+    if (Build.VERSION.SDK_INT >= 29) { window.isStatusBarContrastEnforced = false; window.isNavigationBarContrastEnforced = true }
     if (Build.VERSION.SDK_INT >= 30) {
         window.setDecorFitsSystemWindows(false)
         val light = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS

@@ -128,7 +128,7 @@ object Bridge {
     @JvmStatic external fun untold(buffer: ByteBuffer): Int
     @JvmStatic fun windowToken(number: Int, layer: Int, token: Any?) { (token as? android.os.IBinder)?.let { views[number]?.windowToken(layer, it) } }
     @JvmStatic external fun positionChanged(windowX: Int, windowY: Int, screenX: Int, screenY: Int, windowWidth: Int, windowHeight: Int, a: Float, b: Float, c: Float, d: Float)
-    @JvmStatic fun recommendedTimeout(ms: Int, flags: Int) = host?.accessibility?.manager?.getRecommendedTimeoutMillis(ms, flags) ?: ms
+    @JvmStatic fun recommendedTimeout(ms: Int, flags: Int) = if (android.os.Build.VERSION.SDK_INT >= 29) host?.accessibility?.manager?.getRecommendedTimeoutMillis(ms, flags) ?: ms else ms
     @JvmStatic external fun canGoBack(): Boolean
     @JvmStatic external fun goBack(): Boolean
     /** Android 14's back gesture; [goBack] ends it, or [backCancelled] when the finger lets it go. */
@@ -148,7 +148,7 @@ object Bridge {
     /** While developing, what Swift prints is in the log. */
     fun logIfDebuggable(c: Context) {
         val app = c.applicationInfo
-        if (logging || app.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE == 0 && !app.isProfileableByShell) return
+        if (logging || app.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE == 0 && (android.os.Build.VERSION.SDK_INT < 29 || !app.isProfileableByShell)) return
         logging = true; sendOutputToLog()
     }
     @JvmStatic external fun frame(buffer: ByteBuffer, nanos: Long): Int

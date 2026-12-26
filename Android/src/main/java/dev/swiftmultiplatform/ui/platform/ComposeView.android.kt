@@ -893,7 +893,7 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
             10 -> i += 9
             11 -> { val k = layer(c[i + 1]); k.parent = l; l.children += k; i += 2 }
             12 -> { viewLayers.put(c[i + 1], l); i += 4 }
-            26 -> {
+            26 -> if (Build.VERSION.SDK_INT < 29) i += 2 + c[i + 1] else {
                 val z = hazes[c[i + 2]] ?: Haze(c[i + 2]).also { hazes.put(it.id, it) }
                 val words = c.copyOfRange(i + 2, i + 2 + c[i + 1])
                 if (!words.contentEquals(z.words)) { z.words = words; z.dirty = true }

@@ -205,7 +205,8 @@ class ViewHolder(context: Context, val view: View, internal val host: ComposeVie
     // Insets: what is left of them where the view stands.
     override fun dispatchApplyWindowInsets(i: WindowInsets): WindowInsets { insets = i; super.dispatchApplyWindowInsets(insetToLayoutPosition(i)); return i }
     private fun insetToLayoutPosition(i: WindowInsets): WindowInsets =
-        if (!i.hasInsets()) i else i.inset(maxOf(left, 0), maxOf(top, 0), maxOf(host.width - right, 0), maxOf(host.height - bottom, 0))
+        if (!i.hasInsets()) i
+        else androidx.core.view.WindowInsetsCompat.toWindowInsetsCompat(i).inset(maxOf(left, 0), maxOf(top, 0), maxOf(host.width - right, 0), maxOf(host.height - bottom, 0)).toWindowInsets()!!
 
     companion object {
         const val INFINITY = Int.MAX_VALUE

@@ -463,9 +463,18 @@ internal class AndroidComposeViewAccessibilityDelegateCompat(private val view: C
     private fun toScreen(r: RectF): RectF {
         var v: View? = view; var transformed = false
         while (v != null && !transformed) { transformed = !v.matrix.isIdentity; v = v.parent as? View }
-        if (transformed) android.graphics.Matrix().also { view.transformMatrixToGlobal(it) }.mapRect(r)
+        if (transformed) android.graphics.Matrix().also { if (Build.VERSION.SDK_INT >= 29) view.transformMatrixToGlobal(it) else transformMatrixToScreen(view, it) }.mapRect(r)
         else { view.getLocationOnScreen(at); r.offset(at[0].toFloat(), at[1].toFloat()) }
         return r
+    }
+    /** AndroidComposeView's CalculateMatrixToWindowApi21, to the screen. */
+    private fun transformMatrixToScreen(v: View, m: android.graphics.Matrix) {
+        val parent = v.parent
+        if (parent is View) {
+            transformMatrixToScreen(parent, m)
+            m.preTranslate(-parent.scrollX.toFloat(), -parent.scrollY.toFloat()); m.preTranslate(v.left.toFloat(), v.top.toFloat())
+        } else { v.getLocationOnScreen(at); m.preTranslate(at[0].toFloat(), at[1].toFloat()) }
+        if (!v.matrix.isIdentity) m.preConcat(v.matrix)
     }
     private val isRequestFromTool get() = Build.VERSION.SDK_INT < 34 || manager.isRequestFromAccessibilityTool
 
@@ -525,7 +534,7 @@ internal class AndroidComposeViewAccessibilityDelegateCompat(private val view: C
         if (id != HOST_VIEW_ID) drawingOrder[n.id]?.let { info.drawingOrder = it }
         info.isPassword = n.obfuscated; info.isEditable = n.editable; info.maxTextLength = n.maxTextLength; info.isEnabled = n.enabled
         n.hintText?.let { info.hintText = it }
-        if (n.textEntryKey) info.isTextEntryKey = true
+        if (n.textEntryKey && Build.VERSION.SDK_INT >= 29) info.isTextEntryKey = true
         info.isFocusable = n.focused >= 0
         if (info.isFocusable) { info.isFocused = n.focused == 1; info.addAction(if (info.isFocused) AccessibilityAction.ACTION_CLEAR_FOCUS else AccessibilityAction.ACTION_FOCUS) }
         info.isVisibleToUser = !n.hidden && !(if (n.isFake) n.parent!! else n).touch.isEmpty

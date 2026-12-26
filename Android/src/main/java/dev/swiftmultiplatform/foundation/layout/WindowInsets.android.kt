@@ -18,12 +18,12 @@
 // WindowInsetsWatcher does: the course of the animation of each kind, and the cutouts' bounds and outline.
 package dev.swiftmultiplatform
 
-import android.graphics.Insets
 import android.graphics.Path
 import android.os.Build
 import android.view.View
 import android.view.WindowInsets
 import android.view.WindowInsetsAnimation
+import androidx.core.graphics.Insets
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsAnimationCompat
 import androidx.core.view.WindowInsetsCompat
@@ -164,11 +164,12 @@ internal class InsetsListener(private val view: ComposeView, private val on: Vie
     // outline (count, three each: whether a new contour starts, x, y).
     private var values = IntArray(PATH + 1)
     private fun put(kind: Int, i: Insets) { val o = kind * 4; values[o] = i.left; values[o + 1] = i.top; values[o + 2] = i.right; values[o + 3] = i.bottom }
+    @androidx.annotation.RequiresApi(29) private fun put(kind: Int, i: android.graphics.Insets) = put(kind, Insets.toCompatInsets(i))
     fun send() { view.sendInsets(values, on) }
     private fun updateImeAnimationSource(i: WindowInsets) = put(10, ime(i))
     private fun updateImeAnimationTarget(i: WindowInsets) = put(11, ime(i))
     @Suppress("DEPRECATION")
-    private fun ime(i: WindowInsets): Insets = if (Build.VERSION.SDK_INT >= 30) i.getInsets(WindowInsets.Type.ime())
+    private fun ime(i: WindowInsets): Insets = if (Build.VERSION.SDK_INT >= 30) Insets.toCompatInsets(i.getInsets(WindowInsets.Type.ime()))
         else if (i.systemWindowInsetBottom > i.stableInsetBottom) Insets.of(0, 0, 0, i.systemWindowInsetBottom) else Insets.NONE
 
     private var cutoutSeen: Any? = null
@@ -201,16 +202,18 @@ internal class InsetsListener(private val view: ComposeView, private val on: Vie
             lasting.forEachIndexed { k, t -> put(12 + k, i.getInsetsIgnoringVisibility(t)) }
             values[17 * 4] = visible
         } else {
-            val now = i.systemWindowInsets; val stable = i.stableInsets; val ime = ime(i)
+            // Android 9 has none of the gestures' own: there WindowInsetsCompat gives the bars'.
+            val old = WindowInsetsCompat.toWindowInsetsCompat(i)
+            val now = old.systemWindowInsets; val stable = old.stableInsets; val ime = ime(i)
             val nav = Insets.of(now.left, 0, now.right, minOf(now.bottom, stable.bottom)); val status = Insets.of(0, now.top, 0, 0)
             val c = i.displayCutout
             put(1, if (c == null) Insets.NONE else Insets.of(c.safeInsetLeft, c.safeInsetTop, c.safeInsetRight, c.safeInsetBottom))
-            put(2, ime); put(3, i.mandatorySystemGestureInsets); put(4, nav); put(5, status); put(6, Insets.max(nav, status))
-            put(7, i.systemGestureInsets); put(8, i.tappableElementInsets)
-            put(13, Insets.of(stable.left, 0, stable.right, stable.bottom)); put(14, Insets.of(0, stable.top, 0, 0)); put(15, stable); put(16, i.tappableElementInsets)
+            put(2, ime); put(3, old.mandatorySystemGestureInsets); put(4, nav); put(5, status); put(6, Insets.max(nav, status))
+            put(7, old.systemGestureInsets); put(8, old.tappableElementInsets)
+            put(13, Insets.of(stable.left, 0, stable.right, stable.bottom)); put(14, Insets.of(0, stable.top, 0, 0)); put(15, stable); put(16, old.tappableElementInsets)
             values[17 * 4] = (if (ime.bottom > 0) 4 else 0) or (if (nav != Insets.NONE) 16 else 0) or (if (status.top > 0) 32 else 0) or 64
         }
-        if (Build.VERSION.SDK_INT >= 30) put(9, i.displayCutout?.waterfallInsets ?: Insets.NONE)
+        if (Build.VERSION.SDK_INT >= 30) put(9, i.displayCutout?.waterfallInsets ?: android.graphics.Insets.NONE)
         send()
     }
     private companion object {
