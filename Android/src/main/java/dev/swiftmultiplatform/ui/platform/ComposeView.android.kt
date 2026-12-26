@@ -903,7 +903,7 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
             22 -> i += 11
             23 -> i += 11 + c[i + 10]
             24 -> { l.images.put(c[i + 1], AndroidImageBitmaps[c[i + 1]] ?: error("no image ${c[i + 1]}")); i += 14 + c[i + 13] }
-            25 -> i += 2
+            25, 47 -> i += 2
             27 -> i += 2 + c[i + 1]
             28 -> i += 2
             29 -> i += 2 + c[i + 1]
@@ -1291,6 +1291,7 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
                 }
                 i += 2 + c[i + 1]
             }
+            47 -> { val smooth = c[i + 1] != 0; paint.isAntiAlias = smooth; imagePaint.isAntiAlias = smooth; i += 2 }      // Paint.isAntiAlias
             25 -> { blend = if (c[i + 1] < 0) null else blendModes[c[i + 1]]; paint.blendMode = blend; i += 2 }
             30 -> { textStroke = g(i + 1); textCap = c[i + 2]; textStyled = true; i += 3 }
             // A RuntimeShader for the next shape, or (not applied) for the text spans that name it.
