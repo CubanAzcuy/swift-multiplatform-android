@@ -17,6 +17,8 @@
 // EditorInfo and the word iterator, in one place. emoji2 is an optional dependency: without it nothing here does anything.
 package dev.swiftmultiplatform.ui.text
 
+import android.icu.lang.UCharacter
+import android.icu.lang.UProperty
 import android.view.inputmethod.EditorInfo
 import androidx.emoji2.text.EmojiCompat
 import dev.swiftmultiplatform.Bridge
@@ -47,8 +49,28 @@ internal object EmojiCompatStatus {
 
     fun updateEditorInfo(info: EditorInfo) { if (present) Loaded.updateEditorInfo(info) }
 
-    /** Whether an emoji that EmojiCompat knows starts at or covers [offset]. */
-    fun isEmojiAt(text: CharSequence, offset: Int): Boolean = present && Loaded.isEmojiAt(text, offset)
+    /**
+     * Whether an emoji starts at or covers [offset]: one that EmojiCompat knows, or the phone's own Unicode data where there is no
+     * EmojiCompat that has loaded (an app of Compose's always brings emoji2, ours need not).
+     */
+    fun isEmojiAt(text: CharSequence, offset: Int): Boolean = (if (present) Loaded.isEmojiAt(text, offset) else null) ?: isSystemEmojiAt(text, offset)
+
+    private fun isSystemEmojiAt(text: CharSequence, offset: Int): Boolean {
+        var at = offset
+        // What joins or follows belongs to the emoji before it: a joiner, the emoji form, a key's frame, a skin tone.
+        while (at >= 0) {
+            if (at > 0 && Character.isLowSurrogate(text[at]) && Character.isHighSurrogate(text[at - 1])) at--
+            val c = Character.codePointAt(text, at)
+            if (c != 0x200D && c != 0xFE0F && c != 0x20E3) {
+                if (UCharacter.hasBinaryProperty(c, UProperty.EMOJI_PRESENTATION)) return true
+                val next = at + Character.charCount(c)
+                return UCharacter.hasBinaryProperty(c, UProperty.EXTENDED_PICTOGRAPHIC) &&
+                    ((next < text.length && text[next] == '\uFE0F') || (at > 0 && text[at - 1] == '\u200D'))
+            }
+            at--
+        }
+        return false
+    }
 
     /** Apart, so that no class of emoji2's is looked for in an app without it. */
     private object Loaded {
@@ -81,10 +103,11 @@ internal object EmojiCompatStatus {
 
         fun updateEditorInfo(info: EditorInfo) { if (EmojiCompat.isConfigured()) EmojiCompat.get().updateEditorInfo(info) }
 
-        fun isEmojiAt(text: CharSequence, offset: Int): Boolean {
-            if (!EmojiCompat.isConfigured()) return false
+        /** Null while EmojiCompat can't say. */
+        fun isEmojiAt(text: CharSequence, offset: Int): Boolean? {
+            if (!EmojiCompat.isConfigured()) return null
             val emoji = EmojiCompat.get()
-            return emoji.loadState == EmojiCompat.LOAD_STATE_SUCCEEDED && emoji.getEmojiStart(text, offset) != -1
+            return if (emoji.loadState == EmojiCompat.LOAD_STATE_SUCCEEDED) emoji.getEmojiStart(text, offset) != -1 else null
         }
     }
 }
