@@ -51,6 +51,8 @@ internal object AndroidImageBitmaps {
     }
     /** The bitmap goes once no drawing uses it either. */
     fun free(id: Int) { all.remove(id) }
+    /** AndroidImageBitmap.prepareToDraw: Android sends it to the graphics memory before it is drawn, unless it is there already. */
+    fun prepareToDraw(id: Int) { all[id]?.let { if (!it.isRecycled) it.prepareToDraw() } }
 
     fun create(w: Int, h: Int, config: Int, hasAlpha: Boolean, pixels: IntArray?): Int {
         // `config`: from bit 4 the colour space's place in ColorSpace.Named.
