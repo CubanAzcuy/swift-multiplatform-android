@@ -334,8 +334,8 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
         // Another embedded view that way: the content's target takes the focus only if it is the better one.
         val other = android.view.FocusFinder.getInstance().findNextFocus(this, focused, direction)?.takeIf { it !== this && it !== focused }
         val from = Rect(); val to = Rect()
+        focused.getFocusedRect(from); offsetDescendantRectToMyCoords(focused, from)
         if (other != null) {
-            focused.getFocusedRect(from); offsetDescendantRectToMyCoords(focused, from)
             other.getFocusedRect(to); offsetDescendantRectToMyCoords(other, to)
         }
         if (mine { Bridge.moveFocusFromView(direction, other != null, from.left, from.top, from.right, from.bottom, to.left, to.top, to.right, to.bottom) }) {
