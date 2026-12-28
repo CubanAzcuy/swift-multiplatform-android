@@ -71,10 +71,14 @@ private class HandleView(private val host: ComposeView, private val kind: Int) :
             params.flags = params.flags and WindowManager.LayoutParams.FLAG_SECURE.inv() or secure
             windows.addView(this, params)
         }
-        // A handle at the end of a field is where the Back swipe starts. Told again with every place, as PopupLayout does: what a
-        // view says before it is in its window may not reach the system.
+        excludeGestures()
+    }
+    /** A handle at the end of a field is where the Back swipe starts. Told again with every place, as PopupLayout does. */
+    private fun excludeGestures() {
         if (Build.VERSION.SDK_INT >= 29 && isAttachedToWindow) systemGestureExclusionRects = listOf(Rect(0, 0, target, target))
     }
+    /** Its window is there only now: what [show] says right after adding it does not reach the system. */
+    override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) { super.onLayout(changed, l, t, r, b); excludeGestures() }
     fun hide() { if (isAttachedToWindow) windows.removeViewImmediate(this) }
 
     override fun onMeasure(ws: Int, hs: Int) = setMeasuredDimension(target, target)
