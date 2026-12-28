@@ -136,11 +136,12 @@ object Bridge {
     @JvmStatic external fun backProgressed(touchX: Float, touchY: Float, progress: Float, swipeEdge: Int)
     @JvmStatic external fun backCancelled()
     @JvmStatic external fun hasDialog(): Boolean
-    @JvmStatic fun openUri(uri: String) {
-        val c = host?.context ?: return
+    /** Whether something opened it. */
+    @JvmStatic fun openUri(uri: String): Boolean {
+        val c = host?.context ?: return false
         val i = android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(uri))
         if (c !is android.app.Activity) i.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
-        runCatching { c.startActivity(i) }.onFailure { android.util.Log.w("Compose", "Nothing opens $uri", it) }
+        return runCatching { c.startActivity(i) }.onFailure { android.util.Log.w("Compose", "Nothing opens $uri", it) }.isSuccess
     }
     @JvmStatic external fun rootLayer(): Int
     @JvmStatic private external fun sendOutputToLog()
