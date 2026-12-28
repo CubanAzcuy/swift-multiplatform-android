@@ -82,11 +82,19 @@ internal object AndroidFontLoader {
                 }
                 override fun onTypefaceRequestFailed(reason: Int) = Bridge.fontLoaded(id, reasonToString(reason))
             }
-            @Suppress("DEPRECATION")
-            FontsContractCompat.requestFont(context.applicationContext, request, callback, main)
+            // As GoogleFont.kt: only the answer comes to the main thread. The form without a style fetches on the handler's own thread,
+            // and a slow first download stopped the app for as long as it took.
+            FontsContractCompat.requestFont(context.applicationContext, request, style(f[3]), false, 0, main, callback)
         } catch (e: Exception) {
             main.post { Bridge.fontLoaded(id, e.toString()) }
         }
+    }
+
+    /** GoogleFont.kt's toTypefaceStyle, from the query. */
+    private fun style(query: String): Int {
+        val q = query.split('&').associate { it.substringBefore('=') to it.substringAfter('=', "") }
+        val italic = q["italic"]?.toFloatOrNull() == 1f; val bold = (q["weight"]?.toIntOrNull() ?: 400) >= 700
+        return if (bold && italic) Typeface.BOLD_ITALIC else if (bold) Typeface.BOLD else if (italic) Typeface.ITALIC else Typeface.NORMAL
     }
 
     private fun reasonToString(reason: Int): String = when (reason) {
