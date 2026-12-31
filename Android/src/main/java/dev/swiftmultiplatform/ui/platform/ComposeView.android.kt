@@ -80,6 +80,9 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
     private var buffer = ByteBuffer.allocateDirect(256 * 1024).order(ByteOrder.nativeOrder())
     private var w = buffer.asIntBuffer()
     companion object {
+        /** Swift's FoundFromView. */
+        private const val CONTENT = 1
+        private const val CANCELLED = 2
         /** For checks, before the view starts: keeps what each frame took. */
         @JvmField var measures = false
         /** By Swift's layer numbers, for all views: Swift says once that a layer is gone, to whichever view draws next. */
@@ -338,11 +341,26 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
         if (other != null) {
             other.getFocusedRect(to); offsetDescendantRectToMyCoords(other, to)
         }
-        if (mine { Bridge.moveFocusFromView(direction, other != null, from.left, from.top, from.right, from.bottom, to.left, to.top, to.right, to.bottom) }) {
-            return findFocus() ?: this
+        // Only an answer: a text field asks this while it opens the keyboard, to know whether there is a next one. The focus moves in requestFocus.
+        found = null
+        return when (mine { Bridge.searchFocusFromView(direction, other != null, from.left, from.top, from.right, from.bottom, to.left, to.top, to.right, to.bottom) }) {
+            CANCELLED -> focused
+            CONTENT -> { found = Found(focused, direction, other != null, from, to); this }
+            else -> other ?: super.focusSearch(focused, direction)
         }
-        return other ?: super.focusSearch(focused, direction)
     }
+    /** What the last [focusSearch] found in the content, seen from [focused]. */
+    private class Found(focused: View, val direction: Int, val hasOther: Boolean, val from: Rect, val to: Rect) { val focused = java.lang.ref.WeakReference(focused) }
+    private var found: Found? = null
+    /** Android asks for what [focusSearch] answered: the content's target takes the focus from the embedded view. */
+    override fun requestFocus(direction: Int, previouslyFocusedRect: Rect?): Boolean {
+        val f = found; found = null
+        if (f != null && !focusingSelf && f.direction == direction && f.focused.get().let { it != null && it.isFocused } &&
+            mine { Bridge.moveFocusFromView(direction, f.hasOther, f.from.left, f.from.top, f.from.right, f.from.bottom, f.to.left, f.to.top, f.to.right, f.to.bottom) }) return true
+        return super.requestFocus(direction, previouslyFocusedRect)
+    }
+    /** The keyboard belongs to the view that said last that it has the focus. One that has it, and isn't asked by the keyboard, says so again. */
+    private fun claimKeyboard() { if (isFocused && hasWindowFocus() && !imm.isActive(this)) super.onFocusChanged(true, FOCUS_DOWN, null) }
     fun swiftWantsFrame() {
         val tick = WindowRecomposer.ticking
         // Asked while the window's recomposer composes: drawn in this frame. Popups' windows would draw before it.
@@ -1401,7 +1419,7 @@ class ComposeView @JvmOverloads constructor(context: Context, attrs: android.uti
     /** The numbers are Swift's ImeCall. */
     fun ime(what: Int, a: Int, b: Int, c: Int, d: Int): Unit = mine {
         when (what) {
-            0 -> { val v = inputView; if (!v.isFocused) v.requestFocus(); imm.restartInput(v) }
+            0 -> { val v = inputView; if (!v.isFocused) v.requestFocus() else if (v === this) claimKeyboard(); imm.restartInput(v) }
             1 -> { wantsKeyboard = false; if (!otherEditorFocused()) { imm.hideSoftInputFromWindow(inputView.windowToken, 0); if (!Bridge.hasInput()) imm.restartInput(inputView) } }
             2 -> { imm.updateSelection(inputView, a, b, c, d); updateExtractedText() }
             26 -> updateExtractedText()
